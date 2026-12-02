@@ -26,10 +26,10 @@ export async function GET(request: Request) {
   // 호출 시각(한국 시간) 기준 다음 회차를 서버가 직접 계산
   const slot = getUpcomingSlot();
   const content = [
-    `❄️ **[${AUCTION_EVENT_NAME}]** 입장이 열렸어요! 밤콩 여러분 서둘러 주세요~ 🌰`,
-    `> 🚪 입장 가능: **${slot.entryFrom} ~ ${slot.start}**`,
-    `> 🔨 옥션 시작: **${slot.start}**`,
-    `> 🎁 보상 수령 마감: **${slot.rewardDeadline}**`,
+    `❄️ **[${AUCTION_EVENT_NAME}]** ❄️ 입장이 열렸어요!`,
+    `> 입장 가능: **${slot.entryFrom} ~ ${slot.start}**`,
+    `> 옥션 시작: **${slot.start}**`,
+    `> 보상 수령 마감: **${slot.rewardDeadline}**`,
   ].join('\n');
 
   try {
