@@ -4,15 +4,14 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { canUseHoverEffects } from './pointer';
 
-// 트레일 이미지 (160px webp, 장당 2~5KB). 추가·삭제는 여기만 수정
+// 트레일 이미지 (직접 그린 SVG, 장당 1~2KB). 추가·삭제는 여기만 수정
 const TRAIL_IMAGES = [
-  '/images/trail/bamkong.webp',
-  '/images/trail/level-1.webp',
-  '/images/trail/water-can.webp',
-  '/images/trail/level-3.webp',
-  '/images/trail/fertilizer.webp',
-  '/images/trail/level-5.webp',
-  '/images/trail/level-7.webp',
+  '/images/trail/cute-chestnut.svg',
+  '/images/trail/cute-star.svg',
+  '/images/trail/cute-acorn.svg',
+  '/images/trail/cute-heart.svg',
+  '/images/trail/cute-sprout.svg',
+  '/images/trail/cute-moon.svg',
 ] as const;
 
 const subscribeNothing = () => () => {};
