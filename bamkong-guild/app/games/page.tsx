@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import Image from 'next/image';
 import { ExternalLink } from 'lucide-react';
 import SubPageShell from '../components/SubPageShell';
+import TiltCard from '../components/effects/TiltCard';
 
 export const metadata: Metadata = {
   title: '밤콩 타게임 목록',
@@ -127,52 +128,54 @@ export default function OtherGamesPage() {
       <ul className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
         {OTHER_GAMES_DATA.map((game) => (
           <li key={game.id}>
-            <a
-              href={game.storeUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="group h-full flex flex-col overflow-hidden rounded-3xl bg-gradient-to-b from-[#1c1813] to-[#15120f] border border-white/[0.07] hover:border-amber-400/45 hover:-translate-y-1 transition duration-300 motion-reduce:transition-none outline-none focus-visible:ring-4 focus-visible:ring-amber-400/60"
-            >
-              <div className="relative aspect-video w-full bg-stone-900">
-                <Image
-                  src={game.image}
-                  alt={game.title}
-                  fill
-                  sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
-                  className="object-cover transition-transform duration-500 group-hover:scale-[1.04] motion-reduce:transition-none"
-                />
-                <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-[#15120f] via-transparent to-transparent" />
-                <span className="absolute top-3 right-3 px-2.5 py-1 rounded-lg bg-stone-900/85 backdrop-blur-sm border border-white/10 text-xs text-amber-200">
-                  {game.platform}
-                </span>
-                {game.specialBadges && (
-                  <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
-                    {game.specialBadges.map((badge) => (
-                      <span key={badge} className="px-2.5 py-1 rounded-lg bg-amber-400 text-stone-900 text-xs whitespace-nowrap">
-                        {badge}
-                      </span>
+            <TiltCard className="h-full" glareClassName="rounded-3xl">
+              <a
+                href={game.storeUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="group h-full flex flex-col overflow-hidden rounded-3xl bg-gradient-to-b from-[#1c1813] to-[#15120f] border border-white/[0.07] hover:border-amber-400/45 hover:-translate-y-1 transition duration-300 motion-reduce:transition-none outline-none focus-visible:ring-4 focus-visible:ring-amber-400/60"
+              >
+                <div className="relative aspect-video w-full bg-stone-900">
+                  <Image
+                    src={game.image}
+                    alt={game.title}
+                    fill
+                    sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
+                    className="object-cover transition-transform duration-500 group-hover:scale-[1.04] motion-reduce:transition-none"
+                  />
+                  <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-[#15120f] via-transparent to-transparent" />
+                  <span className="absolute top-3 right-3 px-2.5 py-1 rounded-lg bg-stone-900/85 backdrop-blur-sm border border-white/10 text-xs text-amber-200">
+                    {game.platform}
+                  </span>
+                  {game.specialBadges && (
+                    <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
+                      {game.specialBadges.map((badge) => (
+                        <span key={badge} className="px-2.5 py-1 rounded-lg bg-amber-400 text-stone-900 text-xs whitespace-nowrap">
+                          {badge}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+  
+                <div className="flex-1 flex flex-col p-6">
+                  <p className="mb-1.5 text-sm text-stone-400">{game.genre}</p>
+                  <h2 className="mb-3 flex items-start justify-between gap-3 text-xl leading-snug text-white group-hover:text-amber-300 transition-colors break-keep">
+                    {game.title}
+                    <ExternalLink className="w-[18px] h-[18px] mt-1 shrink-0 text-stone-500 group-hover:text-amber-400 transition-colors" aria-hidden />
+                  </h2>
+                  <p className="text-[15px] leading-relaxed text-stone-300 break-keep">{game.description}</p>
+  
+                  <ul aria-label="태그" className="mt-auto pt-5 flex flex-wrap gap-1.5">
+                    {game.tags.map((tag) => (
+                      <li key={tag} className="px-2.5 py-1 rounded-lg bg-white/[0.06] border border-white/[0.08] text-xs text-stone-300">
+                        #{tag}
+                      </li>
                     ))}
-                  </div>
-                )}
-              </div>
-
-              <div className="flex-1 flex flex-col p-6">
-                <p className="mb-1.5 text-sm text-stone-400">{game.genre}</p>
-                <h2 className="mb-3 flex items-start justify-between gap-3 text-xl leading-snug text-white group-hover:text-amber-300 transition-colors break-keep">
-                  {game.title}
-                  <ExternalLink className="w-[18px] h-[18px] mt-1 shrink-0 text-stone-500 group-hover:text-amber-400 transition-colors" aria-hidden />
-                </h2>
-                <p className="text-[15px] leading-relaxed text-stone-300 break-keep">{game.description}</p>
-
-                <ul aria-label="태그" className="mt-auto pt-5 flex flex-wrap gap-1.5">
-                  {game.tags.map((tag) => (
-                    <li key={tag} className="px-2.5 py-1 rounded-lg bg-white/[0.06] border border-white/[0.08] text-xs text-stone-300">
-                      #{tag}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </a>
+                  </ul>
+                </div>
+              </a>
+            </TiltCard>
           </li>
         ))}
       </ul>

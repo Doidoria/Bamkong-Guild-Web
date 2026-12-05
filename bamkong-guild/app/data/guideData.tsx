@@ -14,6 +14,8 @@ export interface AboutCard {
   label: string;
   title: string;
   description: string;
+  /** 벤토 그리드 크기: tall = 2×2 강조, wide = 한 줄 전체. 없으면 1칸 */
+  size?: 'tall' | 'wide';
 }
 
 function WingIcon({ src, alt }: { src: string; alt: string }) {
@@ -27,12 +29,12 @@ function WingIcon({ src, alt }: { src: string; alt: string }) {
 
 /** 01 · ABOUT 카드 (3열 × 2줄 기준으로 6개 유지 권장) */
 export const ABOUT_CARDS: AboutCard[] = [
-  { icon: Moon, label: '길드 퀘스트', title: '밤 10시 고정!', description: '100% 자유 참여' },
+  { icon: Moon, label: '길드 퀘스트', title: '밤 10시 고정!', description: '100% 자유 참여', size: 'tall' },
   { icon: Flag, label: '길드 점령전', title: '자유롭게 참여', description: '투표로 결정해요' },
   { icon: Fish, label: '길드 낚시', title: '낚시 팜 제공', description: '길드원들과 옹기종기 낚시' },
   { icon: Map, label: '주력 맵', title: '이벤트 & 미션', description: '하코, 8인, 협동 등 모두 환영' },
   { icon: Gamepad2, label: '주말 타게임', title: '다 같이 달려요', description: '스팀 게임, 마피아, 파티 게임 등' },
-  { icon: Sprout, label: '밤콩 온실', title: '밤콩 키우기', description: '디스코드 연동 길드원 전용 미니게임' },
+  { icon: Sprout, label: '밤콩 온실', title: '밤콩 키우기', description: '디스코드 연동 길드원 전용 미니게임', size: 'wide' },
 ];
 
 export const JOIN_REQUIREMENTS: InfoItem[] = [
