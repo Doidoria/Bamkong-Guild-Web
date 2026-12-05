@@ -19,7 +19,7 @@ const subscribeNothing = () => () => {};
 /** 동시에 화면에 남는 최대 개수 (img 요소를 미리 만들어 돌려씀) */
 const POOL_SIZE = 10;
 /** 마우스가 이만큼(px) 움직일 때마다 1개 생성 */
-const SPAWN_DISTANCE = 90;
+const SPAWN_DISTANCE = 70;
 
 /**
  * 부모 영역(히어로) 위에서 마우스를 따라 밤콩 이미지가 남았다 사라지는 효과.
@@ -65,7 +65,7 @@ export default function ImageTrail() {
         [
           { transform: `${base} scale(0.4)`, opacity: 0 },
           { transform: `${base} scale(1)`, opacity: 1, offset: 0.15 },
-          { transform: `${base} translateY(24px) scale(0.85)`, opacity: 0 },
+          { transform: `${base} translateY(16px) scale(0.85)`, opacity: 0 },
         ],
         { duration: 1100, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' },
       );
@@ -96,7 +96,11 @@ export default function ImageTrail() {
           alt=""
           src={TRAIL_IMAGES[i % TRAIL_IMAGES.length]}
           decoding="async"
+<<<<<<< HEAD
           className="absolute left-0 top-0 w-12 h-12 object-contain opacity-0 drop-shadow-[0_8px_16px_rgba(0,0,0,0.45)] will-change-transform"
+=======
+          className="absolute left-0 top-0 w-12 h-12 object-contain opacity-0 drop-shadow-[0_6px_10px_rgba(0,0,0,0.4)] will-change-transform"
+>>>>>>> 6b75120b8e09d40fccbedf35bab66082c97d1c17
         />
       ))}
     </div>
