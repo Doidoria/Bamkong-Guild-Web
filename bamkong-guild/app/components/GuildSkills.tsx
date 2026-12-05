@@ -6,9 +6,9 @@ import { ChevronDown } from 'lucide-react';
 
 // 스킬 이미지 목록: 추가·삭제는 여기만 수정
 const SKILL_IMAGES = [
-  { src: '/images/guild-skills-1.png', alt: '밤콩 길드 스킬 현황 1' },
-  { src: '/images/guild-skills-2.png', alt: '밤콩 길드 스킬 현황 2' },
-  { src: '/images/guild-skills-3.png', alt: '밤콩 길드 스킬 현황 3' },
+  // { src: '/images/guild-skills-1.png', alt: '밤콩 길드 스킬 현황 1' },
+  { src: '/images/guild-skills-2.png', alt: '밤콩 길드 스킬 현황 1' },
+  { src: '/images/guild-skills-3.png', alt: '밤콩 길드 스킬 현황 2' },
 ] as const;
 
 export default function GuildSkills() {
