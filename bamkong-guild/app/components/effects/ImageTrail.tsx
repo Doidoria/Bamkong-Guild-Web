@@ -96,7 +96,7 @@ export default function ImageTrail() {
           alt=""
           src={TRAIL_IMAGES[i % TRAIL_IMAGES.length]}
           decoding="async"
-          className="absolute left-0 top-0 w-20 h-20 object-contain opacity-0 drop-shadow-[0_8px_16px_rgba(0,0,0,0.45)] will-change-transform"
+          className="absolute left-0 top-0 w-12 h-12 object-contain opacity-0 drop-shadow-[0_8px_16px_rgba(0,0,0,0.45)] will-change-transform"
         />
       ))}
     </div>
