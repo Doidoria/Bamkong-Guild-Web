@@ -11,6 +11,7 @@ import GuildSkills from './components/GuildSkills';
 import AlbumPreview from './components/AlbumPreview';
 import WeekendBanner from './components/WeekendBanner';
 import CallToAction from './components/CallToAction';
+import JoinSteps from './components/JoinSteps';
 import Reveal from './components/Reveal';
 import Marquee from './components/effects/Marquee';
 import { TAGS, WEEKEND_BANNER } from './data/guideData';
@@ -57,6 +58,7 @@ export default async function BamkongGuildPage() {
         <Reveal>
           <WeekendBanner {...WEEKEND_BANNER} />
         </Reveal>
+        <JoinSteps />
         <CallToAction />
       </main>
 

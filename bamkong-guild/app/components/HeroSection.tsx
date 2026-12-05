@@ -9,6 +9,7 @@ import { signIn, signOut } from 'next-auth/react';
 import { checkGameAccess } from '@/app/actions/guildAccess';
 import Modal from './Modal';
 import Magnetic from './effects/Magnetic';
+import ImageTrail from './effects/ImageTrail';
 
 interface HeroSectionProps {
   isAuthenticated: boolean;
@@ -76,7 +77,10 @@ export default function HeroSection({ isAuthenticated, isMember, background }: H
         <div className="absolute -right-32 top-10 w-[720px] h-[720px] rounded-full bg-amber-400/15 blur-[120px] transform-gpu" />
       </div>
 
-      <div className="w-full max-w-6xl mx-auto px-6 pt-28 pb-16 md:pt-32 md:pb-20 grid md:grid-cols-2 gap-12 md:gap-14 items-center">
+      {/* 마우스 트레일: 배경 위, 콘텐츠 아래 (PC 전용) */}
+      <ImageTrail />
+
+      <div className="relative z-10 w-full max-w-6xl mx-auto px-6 pt-28 pb-16 md:pt-32 md:pb-20 grid md:grid-cols-2 gap-12 md:gap-14 items-center">
         <div className="flex flex-col items-center md:items-start text-center md:text-left gap-6">
           <h1 className="w-full max-w-sm md:max-w-[540px]">
             <img
