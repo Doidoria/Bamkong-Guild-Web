@@ -7,8 +7,9 @@ import { useRouter } from 'next/navigation';
 import { Lock, Sprout } from 'lucide-react';
 import { signIn, signOut } from 'next-auth/react';
 import { checkGameAccess } from '@/app/actions/guildAccess';
-import { TAGS } from '@/app/data/guideData';
 import Modal from './Modal';
+import Magnetic from './effects/Magnetic';
+import ImageTrail from './effects/ImageTrail';
 
 interface HeroSectionProps {
   isAuthenticated: boolean;
@@ -76,7 +77,10 @@ export default function HeroSection({ isAuthenticated, isMember, background }: H
         <div className="absolute -right-32 top-10 w-[720px] h-[720px] rounded-full bg-amber-400/15 blur-[120px] transform-gpu" />
       </div>
 
-      <div className="w-full max-w-6xl mx-auto px-6 pt-28 pb-16 md:pt-32 md:pb-20 grid md:grid-cols-2 gap-12 md:gap-14 items-center">
+      {/* 마우스 트레일: 배경 위, 콘텐츠 아래 (PC 전용) */}
+      <ImageTrail />
+
+      <div className="relative z-10 w-full max-w-6xl mx-auto px-6 pt-28 pb-16 md:pt-32 md:pb-20 grid md:grid-cols-2 gap-12 md:gap-14 items-center">
         <div className="flex flex-col items-center md:items-start text-center md:text-left gap-6">
           <h1 className="w-full max-w-sm md:max-w-[540px]">
             <img
@@ -96,15 +100,17 @@ export default function HeroSection({ isAuthenticated, isMember, background }: H
           </p>
 
           <div className="flex flex-wrap justify-center md:justify-start gap-3">
-            <button
-              type="button"
-              onClick={handleEnterGame}
-              disabled={checking}
-              className="inline-flex items-center gap-2.5 h-14 px-7 rounded-2xl bg-gradient-to-b from-amber-300 to-amber-500 text-stone-900 text-lg shadow-[0_10px_30px_rgba(245,158,11,0.35),inset_0_1px_0_rgba(255,255,255,0.5)] hover:brightness-105 active:scale-[0.98] transition disabled:cursor-wait disabled:opacity-80 cursor-pointer"
-            >
-              <EnterIcon className="w-5 h-5" aria-hidden />
-              {buttonLabel}
-            </button>
+            <Magnetic>
+              <button
+                type="button"
+                onClick={handleEnterGame}
+                disabled={checking}
+                className="inline-flex items-center gap-2.5 h-14 px-7 rounded-2xl bg-gradient-to-b from-amber-300 to-amber-500 text-stone-900 text-lg shadow-[0_10px_30px_rgba(245,158,11,0.35),inset_0_1px_0_rgba(255,255,255,0.5)] hover:brightness-105 active:scale-[0.98] transition disabled:cursor-wait disabled:opacity-80 cursor-pointer"
+              >
+                <EnterIcon className="w-5 h-5" aria-hidden />
+                {buttonLabel}
+              </button>
+            </Magnetic>
             <a
               href="#contact"
               className="inline-flex items-center h-14 px-6 rounded-2xl border border-white/25 bg-white/[0.04] hover:bg-white/[0.08] text-stone-100 text-lg transition-colors"
@@ -112,14 +118,6 @@ export default function HeroSection({ isAuthenticated, isMember, background }: H
               가입 문의하기
             </a>
           </div>
-
-          <ul aria-label="길드 특징" className="flex flex-wrap justify-center md:justify-start gap-2">
-            {TAGS.map((tag) => (
-              <li key={tag} className="px-3.5 py-1.5 rounded-full bg-white/[0.07] border border-white/10 text-sm text-stone-200">
-                {tag}
-              </li>
-            ))}
-          </ul>
         </div>
 
         {/* 마스코트: 키보드로도 누를 수 있도록 button */}

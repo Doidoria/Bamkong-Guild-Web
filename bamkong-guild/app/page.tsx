@@ -11,8 +11,10 @@ import GuildSkills from './components/GuildSkills';
 import AlbumPreview from './components/AlbumPreview';
 import WeekendBanner from './components/WeekendBanner';
 import CallToAction from './components/CallToAction';
+import JoinSteps from './components/JoinSteps';
 import Reveal from './components/Reveal';
-import { WEEKEND_BANNER } from './data/guideData';
+import Marquee from './components/effects/Marquee';
+import { TAGS, WEEKEND_BANNER } from './data/guideData';
 
 /** 세션 user에서 isBamkongMember를 any 없이 꺼냄 (next-auth 타입 확장 전 임시) */
 function readIsMember(user: unknown): boolean {
@@ -49,12 +51,14 @@ export default async function BamkongGuildPage() {
 
       <main>
         <HeroSection isAuthenticated={isAuthenticated} isMember={isMember} background={<HeroBackground />} />
+        <Marquee items={TAGS} ariaLabel="길드 특징" />
         <GuildGuide />
         <GuildSkills />
         <AlbumPreview />
         <Reveal>
           <WeekendBanner {...WEEKEND_BANNER} />
         </Reveal>
+        <JoinSteps />
         <CallToAction />
       </main>
 
