@@ -161,7 +161,7 @@ flowchart LR
   - 서버는 `Authorization: Bearer <CRON_SECRET>`을 검증합니다. `CRON_SECRET`이 설정되지 않았으면 요청을 처리하지 않습니다(`Bearer undefined` 통과 방지).
   - 알림 내용의 회차는 Worker가 보내지 않고, 서버가 호출 시각을 한국 시간으로 바꿔 다음 회차를 계산합니다.
 - 관련 코드: `app/api/cron/auction/route.ts`, `app/api/cron/auction/schedule.ts`
-- Worker 코드는 이 레포에 포함되어 있지 않습니다. 실행 주기는 게임 이벤트 일정에 맞춰 Worker 쪽에서 바꿉니다. 회차 정보는 서버가 계산하므로 주기가 바뀌어도 API 코드는 그대로입니다.
+- Worker 코드는 이 레포에 포함되어 있지 않습니다. 실행 주기는 게임 이벤트 일정에 맞춰 바꾸며, 이때 `schedule.ts`의 이벤트 이름과 회차 시간표도 함께 수정합니다.
 
 ### 그 외
 
