@@ -15,7 +15,6 @@ export const authOptions: NextAuthOptions = {
       authorization: { params: { scope: 'identify' } },
     }),
   ],
-  // secret: process.env.NEXTAUTH_SECRET || 'bamkong-fallback-secret',
   
   callbacks: {
     async jwt({ token, account }) {
@@ -29,9 +28,9 @@ export const authOptions: NextAuthOptions = {
     },
     async session({ session, token }) {
       if (session.user) {
-        (session.user as any).isBamkongMember = token.isBamkongMember;
-        (session.user as any).id = token.discordId;
-        (session.user as any).guildNickname = token.guildNickname || null;
+        session.user.id = token.discordId;
+        session.user.isBamkongMember = token.isBamkongMember;
+        session.user.guildNickname = token.guildNickname ?? null;
       }
       return session;
     }
