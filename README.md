@@ -161,7 +161,7 @@ flowchart LR
   - 서버는 `Authorization: Bearer <CRON_SECRET>`을 검증합니다. `CRON_SECRET`이 설정되지 않았으면 요청을 처리하지 않습니다(`Bearer undefined` 통과 방지).
   - 알림 내용의 회차는 Worker가 보내지 않고, 서버가 호출 시각을 한국 시간으로 바꿔 다음 회차를 계산합니다.
 - 관련 코드: `app/api/cron/auction/route.ts`, `app/api/cron/auction/schedule.ts`
-- Worker 코드는 이 레포에 포함되어 있지 않습니다. [Worker 실행 주기]
+- Worker 코드는 이 레포에 포함되어 있지 않습니다. 실행 주기는 게임 이벤트 일정에 맞춰 Worker 쪽에서 바꿉니다. 회차 정보는 서버가 계산하므로 주기가 바뀌어도 API 코드는 그대로입니다.
 
 ### 그 외
 
@@ -208,7 +208,7 @@ npm install
 npm run dev
 ```
 
-- Node.js 버전: [Node.js 버전]
+- Node.js: v24.14.0 (개발 환경 기준)
 - 디스코드 애플리케이션의 OAuth2 Redirect에 `http://localhost:3000/api/auth/callback/discord`를 등록해야 합니다.
 
 ### 환경변수
