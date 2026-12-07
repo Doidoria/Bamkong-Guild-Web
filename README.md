@@ -7,7 +7,7 @@
 - 기간: 2026.09 ~ (운영 중)
 - 인원: 1인 (기획, 프론트엔드, 백엔드, 배포)
 
-[screenshot: 메인 화면]
+![메인 화면](docs/screenshots/main.jpg)
 
 <br>
 
@@ -40,8 +40,15 @@
 | 익명 문의 | 길드원 전용 익명 게시판, 분류·정렬·페이지네이션, 추천/비추천 |
 | 기타 | 길드 소개, 추억 앨범, 이벤트 안내 페이지, 옥션 시작 디스코드 알림 |
 
-[screenshot: 관리자 페이지]
-[screenshot: 밤콩 키우기]
+| 관리자 대시보드 | 밤콩 키우기 |
+| --- | --- |
+| ![관리자 대시보드](docs/screenshots/admin.jpg) | ![밤콩 키우기](docs/screenshots/game.jpg) |
+
+| 방 꾸미기 |
+| --- |
+| ![방 꾸미기](docs/screenshots/room.jpg) |
+
+> 길드원 닉네임은 블러 처리했습니다.
 
 <br>
 
@@ -154,7 +161,7 @@ flowchart LR
   - 서버는 `Authorization: Bearer <CRON_SECRET>`을 검증합니다. `CRON_SECRET`이 설정되지 않았으면 요청을 처리하지 않습니다(`Bearer undefined` 통과 방지).
   - 알림 내용의 회차는 Worker가 보내지 않고, 서버가 호출 시각을 한국 시간으로 바꿔 다음 회차를 계산합니다.
 - 관련 코드: `app/api/cron/auction/route.ts`, `app/api/cron/auction/schedule.ts`
-- Worker 코드는 이 레포에 포함되어 있지 않습니다. [Worker 실행 주기]
+- Worker 코드는 이 레포에 포함되어 있지 않습니다. 실행 주기는 게임 이벤트 일정에 맞춰 바꾸며, 이때 `schedule.ts`의 이벤트 이름과 회차 시간표도 함께 수정합니다.
 
 ### 그 외
 
@@ -201,7 +208,7 @@ npm install
 npm run dev
 ```
 
-- Node.js 버전: [Node.js 버전]
+- Node.js: v24.14.0 (개발 환경 기준)
 - 디스코드 애플리케이션의 OAuth2 Redirect에 `http://localhost:3000/api/auth/callback/discord`를 등록해야 합니다.
 
 ### 환경변수
