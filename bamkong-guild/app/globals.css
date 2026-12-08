@@ -98,8 +98,30 @@ body {
   }
 }
 
+/* 게임 페이지에서 쓰던 애니메이션 (정의가 없어 동작하지 않았음)
+   animate-[fadeIn_..] / animate-[shimmer_..] / animate-gradient */
+@theme {
+  --animate-gradient: gradient-x 3s linear infinite;
+
+  @keyframes gradient-x {
+    from { background-position: 0% 50%; }
+    to { background-position: 200% 50%; }
+  }
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes shimmer {
+  from { transform: translateX(-100%) translateZ(0); }
+  to { transform: translateX(100%) translateZ(0); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-bounce-slow { animation: none; }
   .animate-floaty { animation: none; }
   .animate-marquee { animation: none; }
+  .animate-gradient { animation: none; }
 }

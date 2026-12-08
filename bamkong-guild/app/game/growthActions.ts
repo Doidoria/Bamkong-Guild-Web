@@ -259,8 +259,19 @@ export interface Ranker {
   image: string | null;
 }
 
+/**
+ * 랭킹은 모든 길드원이 같은 결과를 보므로 서버 인스턴스 메모리에 잠깐 캐시
+ * (입장·새로고침마다 10건씩 읽던 Firestore 읽기 절감. 인스턴스가 바뀌면 다시 조회)
+ */
+const LEADERBOARD_CACHE_MS = 30_000;
+let leaderboardCache: { at: number; data: Ranker[] } | null = null;
+
 export async function getLeaderboard(): Promise<ActionResult<Ranker[]>> {
   return runMemberAction(async () => {
+    if (leaderboardCache && Date.now() - leaderboardCache.at < LEADERBOARD_CACHE_MS) {
+      return leaderboardCache.data;
+    }
+
     const snap = await getAdminDb()
       .collection(GROWTH)
       .orderBy('level', 'desc')
@@ -269,7 +280,7 @@ export async function getLeaderboard(): Promise<ActionResult<Ranker[]>> {
       .select('level', 'exp', 'name', 'guildNickname', 'globalName', 'image')
       .get();
 
-    return snap.docs.map((d) => ({
+    const data: Ranker[] = snap.docs.map((d) => ({
       id: d.id,
       level: toNumber(d.get('level'), 1),
       exp: toNumber(d.get('exp'), 0),
@@ -277,6 +288,8 @@ export async function getLeaderboard(): Promise<ActionResult<Ranker[]>> {
         firstString(d.get('guildNickname'), d.get('globalName'), d.get('name')) ?? d.id.slice(0, 8),
       image: safeAvatar(d.get('image')),
     }));
+    leaderboardCache = { at: Date.now(), data };
+    return data;
   }, 'game/leaderboard');
 }
 

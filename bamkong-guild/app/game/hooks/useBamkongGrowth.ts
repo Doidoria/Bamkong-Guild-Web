@@ -86,7 +86,15 @@ export function useBamkongGrowth() {
     lastActionRef.current = s.apUpdatedAt;
   }, []);
 
-  // 첫 로드
+  // 첫 로드 (실패 시 loadError → 화면에서 다시 시도)
+  const [loadError, setLoadError] = useState(false);
+  const [loadKey, setLoadKey] = useState(0);
+  const reload = useCallback(() => {
+    setIsLoading(true);
+    setLoadError(false);
+    setLoadKey((k) => k + 1);
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -95,13 +103,15 @@ export function useBamkongGrowth() {
       if (data) {
         setUser(data.profile);
         applySnapshot(data.growth);
+      } else {
+        setLoadError(true);
       }
       setIsLoading(false);
     })();
     return () => {
       cancelled = true;
     };
-  }, [applySnapshot]);
+  }, [applySnapshot, loadKey]);
 
   // AP 회복 타이머 (표시용, 실제 회복은 서버가 액션마다 다시 계산)
   useEffect(() => {
@@ -252,7 +262,7 @@ export function useBamkongGrowth() {
   );
 
   return {
-    user, level, exp, maxExp, ap, MAX_AP, isLoading, timeUntilNextAp,
+    user, level, exp, maxExp, ap, MAX_AP, isLoading, loadError, reload, timeUntilNextAp,
     gamePoints, inventory, buyItem,
     gainExp,
     playedGames, handleMinigamePlay,

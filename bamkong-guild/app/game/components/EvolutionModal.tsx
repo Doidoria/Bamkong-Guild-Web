@@ -1,11 +1,13 @@
 // app/game/components/EvolutionModal.tsx
 'use client';
-import React, { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Sparkles, AlertTriangle } from 'lucide-react';
+import { Sparkles, AlertTriangle, X } from 'lucide-react';
 
 interface EvolutionModalProps {
   isOpen: boolean;
+  /** 진화 시작 전(idle)에만 닫을 수 있음 */
+  onClose: () => void;
   saveEvolution: (evolutionId: number) => Promise<boolean>;
 }
 
@@ -21,7 +23,7 @@ const EVOLUTIONS = [
   { id: 8, name: '태양' },
 ];
 
-export default function EvolutionModal({ isOpen, saveEvolution }: EvolutionModalProps) {
+export default function EvolutionModal({ isOpen, onClose, saveEvolution }: EvolutionModalProps) {
   const router = useRouter();
   
   // 애니메이션 단계를 세밀하게 관리하기 위한 상태 추가
@@ -31,6 +33,28 @@ export default function EvolutionModal({ isOpen, saveEvolution }: EvolutionModal
   // 실수 방지용 확인창 상태 추가
   const [confirmingId, setConfirmingId] = useState<number | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  // 연출 도중 페이지를 벗어나면 남은 타이머(방 이동 등) 정리
+  useEffect(() => () => timersRef.current.forEach(clearTimeout), []);
+
+  const canClose = phase === 'idle' && !isSaving;
+
+  // ESC: 확인창이 떠 있으면 확인창만, 아니면 모달 닫기 (진화 시작 후에는 무시)
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || !canClose) return;
+      if (confirmingId !== null) setConfirmingId(null);
+      else onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, canClose, confirmingId, onClose]);
+
+  const later = (fn: () => void, ms: number) => {
+    timersRef.current.push(setTimeout(fn, ms));
+  };
 
   if (!isOpen) return null;
 
@@ -55,17 +79,32 @@ export default function EvolutionModal({ isOpen, saveEvolution }: EvolutionModal
     setSelectedEvolutionId(evoId);
     setPhase('evolving');
 
-    setTimeout(() => {
+    later(() => {
       setPhase('flash');
-      setTimeout(() => {
+      later(() => {
         setPhase('revealed');
-        setTimeout(() => router.push('/game/room'), 3000);
+        later(() => router.push('/game/room'), 3000);
       }, 200);
     }, 2500);
   };
 
   return (
-    <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 sm:p-8 bg-black/90 backdrop-blur-xl transition-all duration-500">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="최종 진화 선택"
+      className="fixed inset-0 z-[110] flex items-center justify-center p-4 sm:p-8 bg-black/90 backdrop-blur-xl transition-all duration-500 overflow-y-auto"
+    >
+      {phase === 'idle' && (
+        <button
+          onClick={onClose}
+          disabled={!canClose}
+          aria-label="닫기"
+          className="fixed top-4 right-4 sm:top-6 sm:right-6 z-[130] p-2.5 rounded-full bg-white/10 hover:bg-white/20 text-white transition-all hover:rotate-90 disabled:opacity-50"
+        >
+          <X className="w-5 h-5 sm:w-6 sm:h-6" />
+        </button>
+      )}
       
       {/* 번쩍임 이펙트 (화면 전체 화이트아웃) */}
       {phase === 'flash' && (
@@ -140,13 +179,26 @@ export default function EvolutionModal({ isOpen, saveEvolution }: EvolutionModal
             }
 
             return (
-              <div key={evo.id} onClick={() => handleInitialSelect(evo.id)} className={cardClasses}>
+              <div
+                key={evo.id}
+                role="button"
+                tabIndex={phase === 'idle' ? 0 : -1}
+                aria-label={`실루엣 ${evo.id}번 선택`}
+                onClick={() => handleInitialSelect(evo.id)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    handleInitialSelect(evo.id);
+                  }
+                }}
+                className={cardClasses}
+              >
                 
                 {/* 카드 뒷면 (모자이크 실루엣) */}
                 <div className={`absolute inset-0 flex items-center justify-center transition-opacity duration-700 bg-black/5 ${phase === 'revealed' && isSelected ? 'opacity-0' : 'opacity-100'}`}>
                   <img 
                     src={`/images/evolutions/silhouette-${evo.id}.png`} 
-                    alt={`${evo.name} 실루엣`} 
+                    alt="" 
                     className={`w-full h-full object-cover transition-all duration-500 ${phase === 'evolving' ? 'blur-sm scale-110' : 'blur-xl hover:blur-md'}`} 
                   />
                   {phase === 'idle' && (

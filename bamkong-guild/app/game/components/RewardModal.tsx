@@ -1,7 +1,7 @@
 // app/game/components/RewardModal.tsx
 'use client';
-import React from 'react';
-import { X, Gift, HelpCircle, PackageOpen } from 'lucide-react';
+import { useEffect } from 'react';
+import { X, Gift, HelpCircle } from 'lucide-react';
 
 interface RewardModalProps {
   isOpen: boolean;
@@ -10,6 +10,16 @@ interface RewardModalProps {
 }
 
 export default function RewardModal({ isOpen, onClose, level }: RewardModalProps) {
+  // ESC로 닫기
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   return (
@@ -18,6 +28,9 @@ export default function RewardModal({ isOpen, onClose, level }: RewardModalProps
       onClick={onClose}
     >
       <div 
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="reward-modal-title"
         className="w-full max-w-[90vw] sm:max-w-md bg-[#faf8f5] rounded-[1.5rem] sm:rounded-[2rem] shadow-2xl border border-amber-200/50 flex flex-col overflow-hidden transform-gpu animate-[bounce_0.3s_ease-out]"
         onClick={(e) => e.stopPropagation()}
       >
@@ -27,11 +40,12 @@ export default function RewardModal({ isOpen, onClose, level }: RewardModalProps
               e.stopPropagation();
               onClose();
             }}
+            aria-label="닫기"
             className="absolute top-1/2 -translate-y-1/2 right-3 sm:right-4 z-50 text-white/90 hover:text-white bg-black/10 hover:bg-black/20 p-2 sm:p-3 rounded-full transition-all cursor-pointer hover:rotate-90"
           >
             <X className="w-4 h-4 sm:w-6 sm:h-6" />
           </button>
-          <h3 className="text-lg sm:text-xl font-black text-white drop-shadow-md flex items-center justify-center gap-1.5 sm:gap-2 pr-6">
+          <h3 id="reward-modal-title" className="text-lg sm:text-xl font-black text-white drop-shadow-md flex items-center justify-center gap-1.5 sm:gap-2 pr-6">
             <Gift className="w-5 h-5 sm:w-6 sm:h-6" /> 달성 보상 확인
           </h3>
         </div>
