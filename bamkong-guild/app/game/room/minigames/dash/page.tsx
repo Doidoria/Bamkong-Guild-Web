@@ -5,6 +5,8 @@ import { Footprints, Gauge } from 'lucide-react';
 import { toast } from 'sonner';
 import { useBamkongGrowth } from '@/app/game/hooks/useBamkongGrowth';
 import { SCORE_GAMES } from '@/app/game/growthConfig';
+import { getIsAdmin } from '@/app/game/actions';
+import { resetGameUserScorePlays } from '@/app/admin/game/actions';
 import GameShell, { PANEL } from '@/app/game/components/GameShell';
 import {
   ArcadeFrame, COUNTDOWN_FROM, FRAME_MS, MAX_DT,
@@ -200,7 +202,7 @@ function drawObstacle(ctx: CanvasRenderingContext2D, o: Obstacle, now: number) {
 }
 
 export default function BamkongDashPage() {
-  const { startScoreGame, finishScoreGame, dashPlays, isLoading, isEvolved, evolutionId } = useBamkongGrowth();
+  const { startScoreGame, finishScoreGame, dashPlays, isLoading, isEvolved, evolutionId, user, reload } = useBamkongGrowth();
   const MAX_PLAYS = SCORE_GAMES.dash.dailyLimit;
   const playsLeft = Math.max(0, MAX_PLAYS - dashPlays);
 
@@ -224,6 +226,28 @@ export default function BamkongDashPage() {
   const onCrashRef = useRef<() => void>(() => {});
   const bannerRef = useRef(showBanner);
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  // 관리자 테스트 도구: 오늘 도전 횟수 초기화 (권한은 서버 액션에서 다시 검증)
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [isResetting, setIsResetting] = useState(false);
+  useEffect(() => {
+    getIsAdmin().then(setIsAdmin).catch(() => setIsAdmin(false));
+  }, []);
+  const resetPlays = async () => {
+    if (!user || isResetting) return;
+    setIsResetting(true);
+    try {
+      const r = await resetGameUserScorePlays(user.id);
+      if (!r.ok) {
+        toast.error(r.message);
+        return;
+      }
+      toast.success('오늘 도전 횟수를 초기화했어요. (관리자)');
+      reload();
+    } finally {
+      setIsResetting(false);
+    }
+  };
 
   const sprite = useSprite(isEvolved && evolutionId ? `/images/evolutions/final-${evolutionId}.png` : '/images/characters/level-10.png');
 
@@ -538,6 +562,7 @@ export default function BamkongDashPage() {
       aspect="aspect-[2/1]"
       shake={shake}
       banner={banner}
+      adminTool={isAdmin ? { label: '관리자 · 도전 횟수 초기화', onClick: resetPlays, busy: isResetting } : null}
       frameProps={{
         onPointerDown: requestJump,
         className: 'cursor-pointer bg-[linear-gradient(180deg,#ffe9bf_0%,#fff4dc_55%,#f3e3c0_100%)]',

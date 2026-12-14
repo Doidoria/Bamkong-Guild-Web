@@ -111,6 +111,20 @@ export async function resetGameUserMinigames(userId: string): Promise<ActionResu
   });
 }
 
+/**
+ * 오락실(도토리 피하기·달려라 밤콩) 오늘 도전 횟수 초기화 (게임 테스트용)
+ * 진행 중으로 남은 게임 기록(activeScoreGame)도 함께 지움
+ */
+export async function resetGameUserScorePlays(userId: string): Promise<ActionResult<GameUserPatch>> {
+  return run(async () => {
+    const { growth } = refs(userId);
+    await commitExisting(() =>
+      growth.update({ acornPlayHistory: {}, dashPlayHistory: {}, activeScoreGame: FieldValue.delete() }),
+    );
+    return {};
+  });
+}
+
 /** 성장 데이터 초기화 + 방 삭제를 batch로 묶음 (둘 다 성공하거나 둘 다 실패) */
 export async function hardResetGameUser(userId: string): Promise<ActionResult<GameUserPatch>> {
   return run(async () => {
@@ -125,6 +139,8 @@ export async function hardResetGameUser(userId: string): Promise<ActionResult<Ga
       inventory: [],
       playedGamesTime: {},
       acornPlayHistory: {},
+      dashPlayHistory: {}, // 기존엔 빠져 있어서 달려라 밤콩 횟수는 초기화되지 않았음
+      activeScoreGame: FieldValue.delete(),
       isEvolved: false,
       evolutionId: null,
     });

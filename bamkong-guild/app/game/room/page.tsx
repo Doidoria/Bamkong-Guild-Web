@@ -14,6 +14,8 @@ import {
   adminSetRoomItems,
   adminUnlockAllSkins,
   giveGameUserPoints,
+  resetGameUserMinigames,
+  resetGameUserScorePlays,
 } from '@/app/admin/game/actions';
 import { claimLevelReward, equipSkin, loadRoom, saveRoomLayout } from './roomActions';
 import Link from 'next/link';
@@ -345,6 +347,18 @@ export default function BamkongRoomPage() {
             if (!user) return;
             const result = await giveGameUserPoints(user.id, 10000);
             if (result.ok) toast.success('10,000 포인트가 지급되었습니다! 새로고침 후 상점을 확인해 보세요.');
+            else toast.error(result.message);
+          }}
+          onResetScorePlays={async () => {
+            if (!user) return;
+            const result = await resetGameUserScorePlays(user.id);
+            if (result.ok) toast.success('오락실 도전 횟수가 초기화되었습니다.');
+            else toast.error(result.message);
+          }}
+          onResetDailyMinigames={async () => {
+            if (!user) return;
+            const result = await resetGameUserMinigames(user.id);
+            if (result.ok) toast.success('충전소 참여 기록이 초기화되었습니다.');
             else toast.error(result.message);
           }}
         />

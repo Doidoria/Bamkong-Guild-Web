@@ -3,7 +3,7 @@
 
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Shield, ShieldAlert, Unlock, LayoutGrid, Trash2, RotateCcw, X, Coins } from 'lucide-react';
+import { Shield, ShieldAlert, Unlock, LayoutGrid, Trash2, RotateCcw, X, Coins, Gamepad2, Dices } from 'lucide-react';
 import { INVENTORY_ITEMS } from '../constants/inventory';
 
 interface AdminRoomPanelProps {
@@ -15,10 +15,15 @@ interface AdminRoomPanelProps {
   onUnlockAllSkins?: () => void;
   onResetSkins?: () => void;
   onGivePoints?: () => void;
+  /** 오락실(도토리 피하기·달려라 밤콩) 오늘 도전 횟수 초기화 */
+  onResetScorePlays?: () => void;
+  /** 행동력 충전소(룰렛·주사위·카드) 오늘 참여 기록 초기화 */
+  onResetDailyMinigames?: () => void;
 }
 
 export default function AdminRoomPanel({ 
-  ownedItems, setOwnedItems, placedItems, setPlacedItems, onSave, onUnlockAllSkins, onResetSkins, onGivePoints
+  ownedItems, setOwnedItems, placedItems, setPlacedItems, onSave, onUnlockAllSkins, onResetSkins, onGivePoints,
+  onResetScorePlays, onResetDailyMinigames,
 }: AdminRoomPanelProps) {
   const [isOpen, setIsOpen] = useState(false);
 
@@ -88,7 +93,7 @@ export default function AdminRoomPanel({
             animate={{ x: 0, opacity: 1 }}
             exit={{ x: -300, opacity: 0 }}
             transition={{ type: 'spring', damping: 20, stiffness: 100 }}
-            className="absolute top-[11.5rem] left-4 sm:left-6 z-[70] w-72 bg-stone-900/95 backdrop-blur-2xl border border-red-500/30 rounded-2xl shadow-[0_20px_50px_rgba(0,0,0,0.5)] overflow-hidden flex flex-col"
+            className="absolute top-[11.5rem] left-4 sm:left-6 z-[70] w-72 max-h-[calc(100dvh-13rem)] overflow-y-auto bg-stone-900/95 backdrop-blur-2xl border border-red-500/30 rounded-2xl shadow-[0_20px_50px_rgba(0,0,0,0.5)] overflow-hidden flex flex-col"
           >
             <div className="p-4 border-b border-red-500/20 flex justify-between items-center bg-red-950/30">
               <div className="flex items-center gap-2 text-red-400 font-black">
@@ -136,6 +141,34 @@ export default function AdminRoomPanel({
                 <div className="text-left">
                   <p className="font-bold text-sm text-white">10,000 P 지급 (테스트)</p>
                   <p className="text-[10px] text-stone-400">상점 아이템 구매 테스트용</p>
+                </div>
+              </button>
+
+              <button onClick={() => {
+                  if (confirm('[관리자 권한] 오락실(도토리 피하기·달려라 밤콩) 오늘 도전 횟수를 초기화하시겠습니까?')) {
+                    onResetScorePlays?.();
+                  }
+                }}
+                className="flex items-center gap-3 bg-stone-800 hover:bg-stone-700 text-stone-200 p-3 rounded-xl transition-colors border border-white/5 hover:border-violet-500/30"
+              >
+                <Gamepad2 className="w-5 h-5 text-violet-400" />
+                <div className="text-left">
+                  <p className="font-bold text-sm text-white">오락실 도전 횟수 초기화</p>
+                  <p className="text-[10px] text-stone-400">도토리 피하기·달려라 밤콩 테스트용</p>
+                </div>
+              </button>
+
+              <button onClick={() => {
+                  if (confirm('[관리자 권한] 행동력 충전소(룰렛·주사위·카드) 오늘 참여 기록을 초기화하시겠습니까?')) {
+                    onResetDailyMinigames?.();
+                  }
+                }}
+                className="flex items-center gap-3 bg-stone-800 hover:bg-stone-700 text-stone-200 p-3 rounded-xl transition-colors border border-white/5 hover:border-emerald-500/30"
+              >
+                <Dices className="w-5 h-5 text-emerald-400" />
+                <div className="text-left">
+                  <p className="font-bold text-sm text-white">충전소 참여 기록 초기화</p>
+                  <p className="text-[10px] text-stone-400">룰렛·주사위·카드 테스트용</p>
                 </div>
               </button>
 

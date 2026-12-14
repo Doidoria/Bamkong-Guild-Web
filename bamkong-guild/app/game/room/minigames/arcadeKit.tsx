@@ -2,7 +2,7 @@
 'use client';
 import { useEffect, useRef, useState, type ReactNode, type RefObject, type HTMLAttributes } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Play, RotateCcw, Trophy, Loader2, Ticket } from 'lucide-react';
+import { Play, RotateCcw, Trophy, Loader2, Ticket, ShieldAlert } from 'lucide-react';
 import GameShell, { PANEL, PILL } from '@/app/game/components/GameShell';
 
 export type ArcadePhase = 'READY' | 'COUNTDOWN' | 'PLAYING' | 'GAMEOVER';
@@ -127,6 +127,8 @@ interface ArcadeFrameProps {
   /** 충돌 순간 흔들림 */
   shake: boolean;
   banner?: ArcadeBanner | null;
+  /** 관리자에게만: 시작/결과 카드 하단 테스트 도구 */
+  adminTool?: { label: string; onClick: () => void; busy?: boolean } | null;
   frameProps?: HTMLAttributes<HTMLDivElement>;
   children: ReactNode;
 }
@@ -137,7 +139,7 @@ const START_BUTTON =
 /** 도토리 피하기·달려라 밤콩 공통 화면 틀 */
 export function ArcadeFrame({
   title, emoji, howTo, pointRule, playsLeft, maxPlays, phase, countdown, isStarting, onStart,
-  best, bestUnit, result, hud, aspect, shake, banner, frameProps, children,
+  best, bestUnit, result, hud, aspect, shake, banner, adminTool, frameProps, children,
 }: ArcadeFrameProps) {
   const noPlays = playsLeft <= 0;
   const showCard = phase === 'READY' || phase === 'GAMEOVER';
@@ -212,6 +214,16 @@ export function ArcadeFrame({
           )}
           {phase === 'READY' ? '게임 시작' : '다시 도전'}
           <span className="text-xs font-bold text-white/80">({playsLeft}회 남음)</span>
+        </button>
+      )}
+      {adminTool && (
+        <button
+          onClick={adminTool.onClick}
+          disabled={adminTool.busy}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-dashed border-rose-300 bg-rose-50 text-rose-700 text-xs font-black hover:bg-rose-100 transition-colors disabled:opacity-50"
+        >
+          <ShieldAlert className="w-3.5 h-3.5" aria-hidden />
+          {adminTool.busy ? '초기화 중...' : adminTool.label}
         </button>
       )}
     </motion.div>

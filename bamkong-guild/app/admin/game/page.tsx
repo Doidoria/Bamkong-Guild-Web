@@ -2,7 +2,7 @@
 'use client';
 
 import React, { useEffect, useState, useMemo } from 'react';
-import { Shield, Zap, Pencil, RotateCcw, RefreshCw, Trash2, UserX, Search, ArrowUpDown, ChevronLeft, ChevronRight, ArrowLeft } from 'lucide-react';
+import { Shield, Zap, Pencil, RotateCcw, RefreshCw, Trash2, UserX, Search, ArrowUpDown, ChevronLeft, ChevronRight, ArrowLeft, Gamepad2 } from 'lucide-react';
 import Link from 'next/link';
 import { toast } from 'sonner';
 import type { ActionResult } from '@/app/lib/adminAction';
@@ -12,6 +12,7 @@ import {
   hardResetGameUser,
   listGameUsers,
   resetGameUserMinigames,
+  resetGameUserScorePlays,
   setGameUserLevel,
 } from './actions';
 import { MAX_AP, MAX_LEVEL, MIN_LEVEL, type BamkongUser, type GameUserPatch } from './types';
@@ -143,7 +144,13 @@ export default function AdminGameDashboard() {
   const handleResetMinigames = async (userId: string) => {
     const patch = await callAction(() => resetGameUserMinigames(userId));
     if (patch === null) return;
-    toast.success('미니게임 플레이 횟수가 초기화되었습니다.');
+    toast.success('행동력 충전소(룰렛·주사위·카드) 참여 기록이 초기화되었습니다.');
+  };
+
+  const handleResetScorePlays = async (userId: string) => {
+    const patch = await callAction(() => resetGameUserScorePlays(userId));
+    if (patch === null) return;
+    toast.success('오락실(도토리 피하기·달려라 밤콩) 도전 횟수가 초기화되었습니다.');
   };
 
   const handleHardReset = async (userId: string, userName: string) => {
@@ -277,8 +284,11 @@ export default function AdminGameDashboard() {
                           className="p-2 bg-amber-50 text-amber-600 hover:bg-amber-100 rounded-lg shadow-sm tooltip transition-colors" title="레벨 직접 설정">
                           <Pencil className="w-4 h-4" />
                         </button>
-                        <button onClick={() => handleResetMinigames(user.id)} className="p-2 bg-emerald-50 text-emerald-600 hover:bg-emerald-100 rounded-lg shadow-sm tooltip transition-colors" title="미니게임 횟수 초기화">
+                        <button onClick={() => handleResetMinigames(user.id)} className="p-2 bg-emerald-50 text-emerald-600 hover:bg-emerald-100 rounded-lg shadow-sm tooltip transition-colors" title="충전소 초기화 (룰렛·주사위·카드)">
                           <RotateCcw className="w-4 h-4" />
+                        </button>
+                        <button onClick={() => handleResetScorePlays(user.id)} className="p-2 bg-violet-50 text-violet-600 hover:bg-violet-100 rounded-lg shadow-sm tooltip transition-colors" title="오락실 도전 횟수 초기화 (도토리 피하기·달려라 밤콩)">
+                          <Gamepad2 className="w-4 h-4" />
                         </button>
                         
                         <div className="w-px h-8 bg-stone-200 mx-1"></div>
