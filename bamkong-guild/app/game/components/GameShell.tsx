@@ -3,7 +3,7 @@
 import type { MouseEvent, ReactNode } from 'react';
 import Link from 'next/link';
 import { MotionConfig } from 'framer-motion';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Coins } from 'lucide-react';
 
 /** 게임 화면 공통 패널 스타일 (숲 배경 위 양피지 카드) */
 export const PANEL =
@@ -12,6 +12,18 @@ export const PANEL =
 /** 헤더 알약 버튼·배지 공통 스타일 */
 export const PILL =
   'inline-flex items-center gap-2 h-10 sm:h-11 px-3.5 sm:px-4 rounded-full bg-[#fffaf1]/90 border border-[#e8d5b5] text-[#5c3a16] font-bold text-sm sm:text-[15px] shadow-[0_4px_14px_-6px_rgba(92,58,22,0.4)] backdrop-blur-sm';
+
+/** 보유 게임 포인트 표시 (방·상점·오락실 헤더) */
+export function PointsPill({ points }: { points: number }) {
+  return (
+    <div className={`${PILL} pl-1.5`} aria-label={`보유 포인트 ${points.toLocaleString()}P`}>
+      <span className="grid place-items-center w-7 h-7 rounded-full bg-gradient-to-b from-amber-300 to-amber-500 shadow-[0_2px_0_rgba(146,64,14,0.35)]">
+        <Coins className="w-4 h-4 text-white" aria-hidden />
+      </span>
+      <span className="tabular-nums">{points.toLocaleString()} P</span>
+    </div>
+  );
+}
 
 interface GameShellProps {
   backHref: string;

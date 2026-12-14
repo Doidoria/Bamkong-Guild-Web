@@ -1,12 +1,12 @@
 // app/game/room/page.tsx
 'use client';
 
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, Save, Box, ChevronUp, ChevronDown, Package, Lock, Store } from 'lucide-react';
+import { ArrowLeft, Save, Box, ChevronUp, ChevronDown, Package, Lock, Store, Hand } from 'lucide-react';
 import { useBamkongGrowth } from '../hooks/useBamkongGrowth';
 import { INVENTORY_ITEMS, InventoryItem } from './constants/inventory';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, MotionConfig } from 'framer-motion';
 import { getIsAdmin } from '../actions';
 import { toast } from 'sonner';
 import {
@@ -23,6 +23,7 @@ import ShareRoomModal from './components/ShareRoomModal';
 import RandomBoxEffect from './components/RandomBoxEffect';
 import AdminRoomPanel from './components/AdminRoomPanel';
 import WardrobeModal from './components/WardrobeModal';
+import { PILL, PointsPill } from '../components/GameShell';
 interface RoomItem {
   id: string;
   xPos: number;
@@ -31,6 +32,17 @@ interface RoomItem {
 
 const findItem = (itemId: string): InventoryItem | null =>
     INVENTORY_ITEMS.find((item) => item.id === itemId) ?? null;
+
+/** 옷 갈아입기 파티클: 렌더 중 Math.random 호출을 피하려고 모듈 로드 시 한 번만 계산 */
+const EQUIP_PARTICLES = Array.from({ length: 24 }, (_, i) => {
+  const angle = (i * 2 * Math.PI) / 24;
+  const velocity = 150 + Math.random() * 200;
+  return { x: Math.cos(angle) * velocity, y: Math.sin(angle) * velocity, scale: Math.random() * 1.5 + 0.5 };
+});
+
+/** 방 위에 떠 있는 3D 게임 버튼 공통 */
+const ROOM_BUTTON =
+  'inline-flex items-center justify-center gap-2 h-11 px-4 sm:px-5 rounded-2xl font-black text-sm sm:text-[15px] border-b-4 shadow-[0_10px_20px_-8px_rgba(0,0,0,0.55)] transition-[filter,transform,border-width] hover:brightness-105 active:translate-y-[2px] active:border-b-2 disabled:opacity-60';
 
 export default function BamkongRoomPage() {
   const router = useRouter();
@@ -41,7 +53,7 @@ export default function BamkongRoomPage() {
   const [ownedItems, setOwnedItems] = useState<string[]>([]); // 보유한 가구 목록 상태
   const [rewardItem, setRewardItem] = useState<InventoryItem | null>(null);
   const [claimedLevelRewards, setClaimedLevelRewards] = useState<number[]>([]); // 이미 수령한 레벨 기록
-  const { user, level, isEvolved, evolutionId } = useBamkongGrowth();
+  const { user, level, isEvolved, evolutionId, gamePoints } = useBamkongGrowth();
 
   const [isWardrobeOpen, setIsWardrobeOpen] = useState(false);
   const [unlockedSkins, setUnlockedSkins] = useState<number[]>([]); 
@@ -250,38 +262,73 @@ export default function BamkongRoomPage() {
 
   if (isInitialLoading) {
     return (
-      <div className="h-screen w-full bg-stone-900 flex items-center justify-center">
-        <div className="text-amber-500 font-bold animate-pulse text-xl">밤콩이 방의 문을 여는 중... 🚪</div>
+      <div className="h-dvh w-full bg-[#1f150c] flex items-center justify-center font-sans">
+        <div className="flex items-center gap-3 px-8 py-6 rounded-[1.75rem] bg-[#fffaf1] border border-[#e8d5b5] shadow-[0_30px_60px_-20px_rgba(0,0,0,0.7)]">
+          <span className="text-3xl animate-bounce" aria-hidden>🚪</span>
+          <p className="font-black text-[#8a5a24]">밤콩이 방의 문을 여는 중...</p>
+        </div>
       </div>
     );
   }
 
+  const ownedInventory = INVENTORY_ITEMS.filter((item) => ownedItems.includes(item.id));
+  const placedCount = placedItems.length;
+
   return (
-    <div className="h-screen w-full bg-stone-900 font-sans selection:bg-amber-200 overflow-hidden relative flex flex-col">
+    <MotionConfig reducedMotion="user">
+    <div className="h-dvh w-full bg-[#1f150c] font-sans text-[#3d2a17] selection:bg-amber-200 overflow-hidden relative flex flex-col">
       {/* 상단 네비게이션 */}
-      <header className="absolute top-0 w-full z-[60] p-4 sm:p-6 flex justify-between items-start pointer-events-none">
-        <Link href="/game" className="pointer-events-auto group flex items-center gap-2 text-stone-200 hover:text-white font-bold bg-black/40 backdrop-blur-md px-5 py-2.5 rounded-full border border-white/10 shadow-sm transition-all h-fit">
-          <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
-          <span>온실로 돌아가기</span>
-        </Link>
-        
-        <div className="flex flex-col items-stretch gap-3 pointer-events-auto">
-          <button 
+      <header className="absolute top-0 w-full z-[60] p-4 sm:p-6 flex justify-between items-start gap-3 pointer-events-none">
+        <div className="flex flex-col items-start gap-2.5 pointer-events-auto">
+          <Link href="/game" className={`${PILL} group hover:bg-white transition-colors`}>
+            <ArrowLeft className="w-4 h-4 group-hover:-translate-x-0.5 transition-transform" aria-hidden />
+            <span className="hidden sm:inline">온실로 돌아가기</span>
+            <span className="sm:hidden">온실로</span>
+          </Link>
+          <PointsPill points={gamePoints} />
+        </div>
+
+        <div className="flex flex-col items-stretch gap-2.5 pointer-events-auto">
+          <button
             onClick={handleSaveRoom}
             disabled={isSaving}
-            className="flex items-center justify-center gap-2 bg-amber-500 hover:bg-amber-400 text-amber-950 font-black px-6 py-2.5 rounded-2xl shadow-[0_0_15px_rgba(245,158,11,0.5)] transition-all disabled:opacity-50"
+            className={`${ROOM_BUTTON} bg-gradient-to-b from-amber-400 to-orange-500 border-orange-700/80 text-white [text-shadow:0_1px_0_rgba(124,45,18,0.35)]`}
           >
-            <Save className="w-4 h-4" />
+            <Save className="w-4 h-4" aria-hidden />
             {isSaving ? '저장 중...' : '배치 저장'}
           </button>
-
-          <Link 
+          <Link
             href="/game/room/shop"
-            className="flex items-center justify-center gap-2 w-full bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-500 hover:to-amber-500 text-white font-black py-3 sm:py-3 rounded-2xl shadow-[0_4px_15px_rgba(245,158,11,0.3)] hover:shadow-[0_6px_20px_rgba(245,158,11,0.4)] hover:-translate-y-0.5 active:translate-y-1 active:shadow-none transition-all duration-200"
+            className={`${ROOM_BUTTON} bg-gradient-to-b from-[#6b4423] to-[#4a2e15] border-[#2e1b0b] text-amber-300`}
           >
-            <Store className="w-5 h-5 sm:w-5 sm:h-5" />
-            <span>포인트 상점</span>
+            <Store className="w-4 h-4" aria-hidden />
+            포인트 상점
           </Link>
+
+          <AnimatePresence>
+            {pendingMilestones.length > 0 && (
+              <motion.button
+                initial={{ opacity: 0, scale: 0.8 }}
+                animate={{ opacity: 1, scale: 1, y: [0, -4, 0] }}
+                exit={{ opacity: 0, scale: 0.8 }}
+                transition={{ y: { duration: 1.4, repeat: Infinity, ease: 'easeInOut' } }}
+                onClick={handleOpenLevelReward}
+                disabled={isClaiming}
+                className={`${ROOM_BUTTON} relative h-auto py-2.5 bg-gradient-to-b from-violet-400 to-fuchsia-500 border-purple-800/80 text-white`}
+              >
+                <Package className="w-5 h-5" aria-hidden />
+                <span className="text-left leading-tight">
+                  <span className="block">{isClaiming ? '상자 여는 중...' : '레벨 보상 상자'}</span>
+                  <span className="block text-[11px] font-bold text-white/80">Lv.{pendingMilestones[0]} 달성</span>
+                </span>
+                {pendingMilestones.length > 1 && (
+                  <span className="absolute -top-2 -right-2 grid place-items-center min-w-6 h-6 px-1.5 rounded-full bg-red-500 border-2 border-white text-[11px]">
+                    {pendingMilestones.length}
+                  </span>
+                )}
+              </motion.button>
+            )}
+          </AnimatePresence>
         </div>
       </header>
 
@@ -297,46 +344,31 @@ export default function BamkongRoomPage() {
           onGivePoints={async () => {
             if (!user) return;
             const result = await giveGameUserPoints(user.id, 10000);
-            alert(result.ok ? '10,000 포인트가 지급되었습니다! 새로고침 후 상점을 확인해 보세요.' : result.message);
+            if (result.ok) toast.success('10,000 포인트가 지급되었습니다! 새로고침 후 상점을 확인해 보세요.');
+            else toast.error(result.message);
           }}
         />
-      )}
-      {pendingMilestones.length > 0 && (
-        <button
-          onClick={handleOpenLevelReward}
-          disabled={isClaiming}
-          className="absolute top-24 right-6 z-[60] flex items-center gap-2 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 disabled:opacity-60 text-white px-5 py-3 rounded-2xl shadow-[0_0_20px_rgba(245,158,11,0.5)] animate-bounce font-black border-2 border-white/20 transition-transform hover:scale-105"
-        >
-          <Package className="w-5 h-5" />
-          {isClaiming ? '상자 여는 중...' : `Lv.${pendingMilestones[0]} 달성 보상 열기!`}
-        </button>
       )}
 
       {/* 메인 방 렌더링 영역 */}
       <main ref={roomRef} className="flex-1 w-full h-full relative z-10">
         <div className="absolute inset-0 w-full h-full overflow-hidden">
-          <img src="/images/room/isometric-room-bg.jpg" alt="Room Background" className="absolute inset-0 w-full h-full object-cover z-0 pointer-events-none" />
+          <img src="/images/room/isometric-room-bg.jpg" alt="" className="absolute inset-0 w-full h-full object-cover z-0 pointer-events-none" />
           <div className={`absolute inset-0 bg-indigo-950/50 mix-blend-multiply pointer-events-none transition-opacity duration-1000 z-0 ${isNight ? 'opacity-100' : 'opacity-0'}`}></div>
           {level >= 110 ? (
-            <Link href="/game/room/minigames" className="absolute top-[85%] left-[70%] z-20 group cursor-pointer hover:scale-105 transition-transform">
-              <img src="/images/room/portal.png" alt="포탈" className="w-24 md:w-32 drop-shadow-[0_0_20px_rgba(167,139,250,0.6)] animate-[pulse_3s_infinite]" />
-              <div className="absolute -top-12 left-1/2 -translate-x-1/2 opacity-0 group-hover:opacity-100 bg-black/80 text-white font-bold px-3 py-2 rounded-lg whitespace-nowrap transition-opacity border border-white/20 pointer-events-none flex flex-col items-center gap-1 shadow-lg">
-                <span className="text-sm">밤콩 미니게임 포탈</span>
-                <span className="text-xs text-amber-300 font-black">💰 포인트 획득처</span>
-              </div>
+            <Link href="/game/room/minigames" aria-label="밤콩 오락실 포탈 (포인트 획득처)" className="absolute top-[85%] left-[70%] z-20 group cursor-pointer hover:scale-105 transition-transform">
+              <img src="/images/room/portal.png" alt="" className="w-24 md:w-32 drop-shadow-[0_0_20px_rgba(167,139,250,0.6)] animate-[pulse_3s_infinite]" />
+              <PortalTooltip title="밤콩 오락실 포탈" sub="💰 포인트 획득처" />
             </Link>
           ) : (
-            <div className="absolute top-[85%] left-[70%] z-20 group cursor-not-allowed">
+            <div className="absolute top-[85%] left-[70%] z-20 group cursor-not-allowed" aria-label="포탈 잠김: Lv.110 달성 시 해금">
               <div className="relative flex items-center justify-center">
-                <img src="/images/room/portal.png" alt="포탈(잠금)" className="w-24 md:w-32 opacity-40 grayscale blur-[2px]" />
-                <div className="absolute">
-                  <Lock className="w-8 h-8 text-stone-300 opacity-80"/>
-                </div>
+                <img src="/images/room/portal.png" alt="" className="w-24 md:w-32 opacity-40 grayscale blur-[2px]" />
+                <span className="absolute grid place-items-center w-10 h-10 rounded-full bg-[#fffaf1]/90 border border-[#e8d5b5] text-[#8a6a45]">
+                  <Lock className="w-5 h-5" aria-hidden />
+                </span>
               </div>
-              <div className="absolute -top-12 left-1/2 -translate-x-1/2 opacity-0 group-hover:opacity-100 bg-red-950/90 text-red-200 font-bold px-3 py-2 rounded-lg whitespace-nowrap transition-opacity border border-red-500/30 pointer-events-none flex flex-col items-center gap-1 shadow-lg">
-                <span className="text-sm">🔒 Lv.110 달성 시 해금</span>
-                <span className="text-xs text-red-400/80">포인트 획득처</span>
-              </div>
+              <PortalTooltip title="🔒 Lv.110 달성 시 해금" sub="포인트 획득처" locked />
             </div>
           )}
           <div className="absolute inset-0 flex items-center justify-center">
@@ -377,26 +409,15 @@ export default function BamkongRoomPage() {
       <AnimatePresence>
         {showEquipEffect && (
           <div className="fixed inset-0 z-[150] pointer-events-none flex items-center justify-center">
-            {Array.from({ length: 24 }).map((_, i) => {
-              const angle = (i * 360) / 24;
-              // 흩어지는 거리와 속도를 랜덤화하여 풍성하게 연출
-              const velocity = 150 + Math.random() * 200; 
-              return (
-                <motion.div
-                  key={i}
-                  initial={{ opacity: 1, scale: 0, x: 0, y: 0 }}
-                  animate={{
-                    opacity: 0,
-                    scale: Math.random() * 1.5 + 0.5,
-                    x: Math.cos((angle * Math.PI) / 180) * velocity,
-                    y: Math.sin((angle * Math.PI) / 180) * velocity,
-                  }}
-                  transition={{ duration: 1.2, ease: "easeOut" }}
-                  // 둥글고 반짝이는 황금빛 구슬 형태
-                  className="absolute w-3 h-3 bg-amber-400 rounded-full shadow-[0_0_15px_#fbbf24]"
-                />
-              );
-            })}
+            {EQUIP_PARTICLES.map((p, i) => (
+              <motion.div
+                key={i}
+                initial={{ opacity: 1, scale: 0, x: 0, y: 0 }}
+                animate={{ opacity: 0, scale: p.scale, x: p.x, y: p.y }}
+                transition={{ duration: 1.2, ease: 'easeOut' }}
+                className="absolute w-3 h-3 bg-amber-400 rounded-full shadow-[0_0_15px_#fbbf24]"
+              />
+            ))}
           </div>
         )}
       </AnimatePresence>
@@ -406,7 +427,7 @@ export default function BamkongRoomPage() {
         onClose={() => setIsWardrobeOpen(false)}
         unlockedSkins={unlockedSkins}
         currentSkin={currentSkin || 1}
-        onSelectSkin={handleEquipSkin} // 변경된 저장 핸들러 연결
+        onSelectSkin={handleEquipSkin}
       />
 
       {/* 공유 모달 */}
@@ -418,53 +439,66 @@ export default function BamkongRoomPage() {
         />
       )}
 
-      {/* 하단 인벤토리 슬라이드 UI */}
-      <footer className={`fixed bottom-0 left-0 w-full z-[60] transition-transform duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+      {/* 하단 보관함 슬라이드 */}
+      <footer
+        className={`fixed bottom-0 left-0 w-full z-[60] transition-transform duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] ${
           isInventoryOpen ? 'translate-y-0' : 'translate-y-full'
         }`}
       >
-        {/* 슬라이드 토글 버튼 */}
-        <div className="absolute -top-12 left-1/2 -translate-x-1/2">
-          <button 
+        <div className="absolute bottom-full left-1/2 -translate-x-1/2">
+          <button
             onClick={() => setIsInventoryOpen(!isInventoryOpen)}
-            className="flex items-center gap-2 bg-stone-900/95 hover:bg-stone-800 text-stone-200 px-8 py-3 rounded-t-2xl backdrop-blur-md border border-white/10 border-b-0 shadow-[0_-10px_20px_rgba(0,0,0,0.2)] transition-colors"
+            aria-expanded={isInventoryOpen}
+            aria-controls="room-inventory"
+            className="flex items-center gap-2 whitespace-nowrap bg-[#fffaf1] hover:bg-white text-[#5c3a16] pl-3 pr-4 sm:pl-4 sm:pr-5 py-2.5 sm:py-3 rounded-t-2xl border border-[#e8d5b5] border-b-0 shadow-[0_-10px_24px_-8px_rgba(0,0,0,0.4)] transition-colors"
           >
-            <Box className="w-5 h-5 text-amber-500" />
-            <span className="font-bold">보관함 열기</span>
-            {isInventoryOpen ? <ChevronDown className="w-5 h-5" /> : <ChevronUp className="w-5 h-5" />}
+            <span className="grid place-items-center w-7 h-7 rounded-full bg-gradient-to-b from-amber-300 to-amber-500 shadow-[0_2px_0_#b45309]">
+              <Box className="w-4 h-4 text-white" aria-hidden />
+            </span>
+            <span className="font-black">{isInventoryOpen ? '보관함 닫기' : '보관함 열기'}</span>
+            <span className="text-xs font-black text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full tabular-nums">
+              {placedCount}/{ownedInventory.length}
+            </span>
+            {isInventoryOpen ? <ChevronDown className="w-5 h-5" aria-hidden /> : <ChevronUp className="w-5 h-5" aria-hidden />}
           </button>
         </div>
 
-        {/* 인벤토리 컨텐츠 영역 */}
-        <div className="w-full bg-stone-900/95 backdrop-blur-2xl border-t border-white/10 p-6 pt-8 pb-10 shadow-[0_-20px_40px_rgba(0,0,0,0.4)]">
-          <div className="max-w-6xl mx-auto">
-            <div className="flex gap-4 overflow-x-auto pb-4 [&::-webkit-scrollbar]:h-2 [&::-webkit-scrollbar-track]:bg-white/5 [&::-webkit-scrollbar-thumb]:bg-white/20 [&::-webkit-scrollbar-thumb]:rounded-full">
-              {INVENTORY_ITEMS.filter(item => ownedItems.includes(item.id)).map((item) => {
-                const isPlaced = placedItems.some(p => p.id === item.id); 
-                
-                return (
-                  <button
-                    key={item.id}
-                    onClick={() => toggleItemPlacement(item.id)}
-                    className={`group relative shrink-0 w-28 h-28 sm:w-32 sm:h-32 rounded-2xl border-2 transition-all overflow-hidden flex flex-col items-center justify-center gap-2 ${
-                      isPlaced 
-                        ? 'bg-amber-500/20 border-amber-400 shadow-[0_0_15px_rgba(251,191,36,0.3)]' 
-                        : 'bg-white/5 border-white/10 hover:bg-white/10 hover:border-white/30'
-                    }`}
-                  >
-                    {isPlaced && (
-                      <div className="absolute top-2 right-2 bg-amber-500 text-amber-950 text-[10px] font-black px-2 py-0.5 rounded-full">
-                        배치됨
-                      </div>
-                    )}
-                    <img src={item.src} alt={item.name} className="w-12 h-12 object-contain drop-shadow-md group-hover:scale-110 transition-transform" />
-                    <span className={`text-xs font-bold text-center break-keep px-2 ${isPlaced ? 'text-amber-300' : 'text-stone-300'}`}>
-                      {item.name}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+        <div id="room-inventory" className="w-full bg-[#fffaf1] border-t border-[#e8d5b5] shadow-[0_-20px_40px_rgba(0,0,0,0.35)]">
+          <div aria-hidden className="h-1.5 bg-gradient-to-r from-amber-300 via-orange-400 to-amber-300" />
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 pb-6 sm:pb-8">
+            <p className="flex items-center gap-1.5 mb-3 text-xs sm:text-sm font-bold text-[#8a6a45] break-keep">
+              <Hand className="w-4 h-4 shrink-0" aria-hidden />
+              가구를 눌러 꺼내거나 넣고, 방에서 끌어서 옮겨 보세요. 다 꾸몄다면 <b className="text-amber-700">배치 저장</b>!
+            </p>
+            {ownedInventory.length === 0 ? (
+              <p className="py-8 text-center text-sm font-bold text-[#a8865c]">아직 가구가 없어요. 레벨 보상 상자로 가구를 모아 보세요!</p>
+            ) : (
+              <div className="flex gap-3 overflow-x-auto pb-2 score-scroll">
+                {ownedInventory.map((item) => {
+                  const isPlaced = placedItems.some((p) => p.id === item.id);
+                  return (
+                    <button
+                      key={item.id}
+                      onClick={() => toggleItemPlacement(item.id)}
+                      aria-pressed={isPlaced}
+                      className={`group relative shrink-0 w-24 h-28 sm:w-28 sm:h-32 rounded-2xl border-2 transition-all flex flex-col items-center justify-center gap-2 ${
+                        isPlaced
+                          ? 'bg-gradient-to-b from-amber-50 to-amber-100 border-amber-400 shadow-[0_0_0_3px_rgba(251,191,36,0.2)]'
+                          : 'bg-white border-[#efe2c9] hover:border-amber-300 hover:-translate-y-1'
+                      }`}
+                    >
+                      {isPlaced && (
+                        <span className="absolute top-1.5 right-1.5 bg-amber-500 text-white text-[10px] font-black px-1.5 py-0.5 rounded-full">배치됨</span>
+                      )}
+                      <img src={item.src} alt="" className="w-12 h-12 object-contain drop-shadow-[0_4px_4px_rgba(92,58,22,0.25)] group-hover:scale-110 transition-transform" />
+                      <span className={`text-[11px] sm:text-xs font-black text-center break-keep px-2 leading-tight ${isPlaced ? 'text-amber-800' : 'text-[#5c3a16]'}`}>
+                        {item.name}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       </footer>
@@ -475,5 +509,16 @@ export default function BamkongRoomPage() {
         />
       )}
     </div>
+    </MotionConfig>
+  );
+}
+
+function PortalTooltip({ title, sub, locked }: { title: string; sub: string; locked?: boolean }) {
+  return (
+    <span className="absolute -top-14 left-1/2 -translate-x-1/2 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity pointer-events-none flex flex-col items-center gap-0.5 whitespace-nowrap px-3 py-2 rounded-xl bg-[#fffaf1] border border-[#e8d5b5] shadow-lg">
+      <span className={`text-sm font-black ${locked ? 'text-[#8a6a45]' : 'text-[#3d2a17]'}`}>{title}</span>
+      <span className="text-xs font-black text-amber-700">{sub}</span>
+      <span aria-hidden className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-3 h-3 rotate-45 bg-[#fffaf1] border-b border-r border-[#e8d5b5]" />
+    </span>
   );
 }

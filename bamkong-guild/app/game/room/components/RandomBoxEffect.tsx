@@ -30,7 +30,7 @@ export default function RandomBoxEffect({ item, onClose }: RandomBoxEffectProps)
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        className="fixed inset-0 z-[100] flex items-center justify-center bg-stone-950/80 backdrop-blur-sm"
+        className="fixed inset-0 z-[100] flex items-center justify-center bg-[#2a1a0b]/75 backdrop-blur-[3px]"
       >
         <div className="relative flex flex-col items-center justify-center w-full h-full">
           
@@ -63,10 +63,15 @@ export default function RandomBoxEffect({ item, onClose }: RandomBoxEffectProps)
               className="relative cursor-pointer group z-10 flex flex-col items-center gap-6"
             >
               {/* 실제 프로젝트에서는 /images/room/random-box.png 와 같은 에셋 사용 권장 */}
-              <div className="w-48 h-48 bg-stone-800 rounded-3xl border-4 border-amber-500 shadow-[0_0_30px_rgba(245,158,11,0.3)] flex items-center justify-center group-hover:scale-105 transition-transform">
-                <Package className="w-24 h-24 text-amber-500" />
+              {/* 선물 상자: 리본 두른 양피지 상자 */}
+              <div className="relative w-44 h-44 sm:w-48 sm:h-48 group-hover:scale-105 transition-transform">
+                <div className="absolute inset-x-0 bottom-0 h-[72%] rounded-[1.4rem] bg-gradient-to-b from-[#fff3d6] to-[#f3d9a8] border-4 border-[#8a5a24] shadow-[0_20px_40px_-12px_rgba(0,0,0,0.6),0_0_40px_rgba(245,158,11,0.35)]" />
+                <div className="absolute inset-x-[-6%] top-[18%] h-[22%] rounded-xl bg-gradient-to-b from-[#ffe7b3] to-[#f0c97f] border-4 border-[#8a5a24]" />
+                <div className="absolute left-1/2 -translate-x-1/2 top-[18%] bottom-0 w-[18%] bg-gradient-to-b from-amber-400 to-orange-500 border-x-4 border-[#8a5a24]/40" />
+                <div className="absolute left-1/2 -translate-x-1/2 top-[2%] text-5xl drop-shadow-md" aria-hidden>🎀</div>
+                <Package className="absolute left-1/2 -translate-x-1/2 bottom-[16%] w-10 h-10 text-[#8a5a24]/40" aria-hidden />
               </div>
-              <p className="text-amber-400 font-bold text-xl animate-pulse">
+              <p className="text-amber-200 font-black text-xl animate-pulse [text-shadow:0_2px_8px_rgba(0,0,0,0.5)]">
                 {step === 'waiting' ? '클릭해서 상자 열기!' : '두구두구두구...'}
               </p>
             </motion.div>
@@ -95,13 +100,14 @@ export default function RandomBoxEffect({ item, onClose }: RandomBoxEffectProps)
                 className="mt-8 flex flex-col items-center gap-6"
               >
                 <div className="text-center">
-                  <h2 className="text-4xl font-black text-white drop-shadow-lg mb-2">{item.name}</h2>
-                  <p className="text-amber-300 text-lg">새로운 가구를 획득했습니다!</p>
+                  <p className="inline-block mb-3 px-3 py-1 rounded-full bg-amber-400/20 border border-amber-300/40 text-amber-200 text-sm font-black">NEW 가구 획득!</p>
+                  <h2 className="text-3xl sm:text-4xl font-black text-white [text-shadow:0_3px_0_rgba(92,58,22,0.8)] mb-2">{item.name}</h2>
+                  <p className="text-amber-200/90 font-bold">보관함에서 꺼내 방에 배치해 보세요</p>
                 </div>
                 
                 <button 
                   onClick={onClose}
-                  className="bg-amber-500 hover:bg-amber-400 text-amber-950 font-black px-10 py-4 rounded-2xl text-xl shadow-[0_0_20px_rgba(245,158,11,0.4)] transition-all hover:scale-105 active:scale-95"
+                  className="bg-gradient-to-b from-amber-400 to-orange-500 text-white font-black px-10 py-4 rounded-2xl text-xl border-b-[6px] border-orange-700/80 shadow-[0_0_30px_rgba(245,158,11,0.45)] [text-shadow:0_1px_0_rgba(124,45,18,0.4)] transition-all hover:brightness-105 active:translate-y-[3px] active:border-b-[3px]"
                 >
                   방 꾸미기 시작
                 </button>

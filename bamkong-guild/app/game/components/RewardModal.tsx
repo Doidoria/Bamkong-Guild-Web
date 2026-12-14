@@ -1,7 +1,9 @@
 // app/game/components/RewardModal.tsx
 'use client';
-import { useEffect } from 'react';
-import { X, Gift, HelpCircle } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { Gift, Check, Lock, Crown } from 'lucide-react';
+import GameModal from './GameModal';
+import { EVOLUTION_LEVEL, MAX_LEVEL } from '../growthConfig';
 
 interface RewardModalProps {
   isOpen: boolean;
@@ -9,121 +11,125 @@ interface RewardModalProps {
   level: number;
 }
 
-export default function RewardModal({ isOpen, onClose, level }: RewardModalProps) {
-  // ESC로 닫기
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, onClose]);
+interface Milestone {
+  level: number;
+  title: string;
+  desc: string;
+  /** 이전 단계 달성 전에는 내용을 숨김 */
+  hiddenUntil?: number;
+  Icon: typeof Gift;
+  tone: { done: string; icon: string; text: string };
+}
 
-  if (!isOpen) return null;
+const MILESTONES: readonly Milestone[] = [
+  {
+    level: EVOLUTION_LEVEL,
+    title: '5,000원 상품권',
+    desc: '상품권 코드를 보내드려요!',
+    Icon: Gift,
+    tone: { done: 'from-amber-50 to-orange-50 border-amber-300', icon: 'from-amber-300 to-orange-500 shadow-[0_3px_0_#b45309]', text: 'text-amber-700' },
+  },
+  {
+    level: MAX_LEVEL,
+    title: '5,000원 상품권 + 밤콩마스터 칭호',
+    desc: '만렙 달성의 영광스러운 증표!',
+    hiddenUntil: EVOLUTION_LEVEL,
+    Icon: Crown,
+    tone: { done: 'from-violet-50 to-fuchsia-50 border-violet-300', icon: 'from-violet-400 to-fuchsia-500 shadow-[0_3px_0_#7e22ce]', text: 'text-violet-700' },
+  },
+];
+
+export default function RewardModal({ isOpen, onClose, level }: RewardModalProps) {
+  const next = MILESTONES.find((m) => level < m.level);
+  const prevLevel = next ? (MILESTONES[MILESTONES.indexOf(next) - 1]?.level ?? 0) : MAX_LEVEL;
+  const progress = next ? Math.min(100, ((level - prevLevel) / (next.level - prevLevel)) * 100) : 100;
 
   return (
-    <div 
-      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-[fadeIn_0.2s_ease-out]"
-      onClick={onClose}
+    <GameModal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="레벨 달성 보상"
+      Icon={Gift}
+      footer={<p className="text-[11px] sm:text-xs font-bold text-[#a8865c] text-center break-keep">※ 보상 내용은 길드 상황에 따라 변경될 수 있습니다.</p>}
     >
-      <div 
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="reward-modal-title"
-        className="w-full max-w-[90vw] sm:max-w-md bg-[#faf8f5] rounded-[1.5rem] sm:rounded-[2rem] shadow-2xl border border-amber-200/50 flex flex-col overflow-hidden transform-gpu animate-[bounce_0.3s_ease-out]"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="relative bg-gradient-to-r from-amber-400 to-orange-400 p-4 sm:p-6 text-center">
-          <button 
-            onClick={(e) => {
-              e.stopPropagation();
-              onClose();
-            }}
-            aria-label="닫기"
-            className="absolute top-1/2 -translate-y-1/2 right-3 sm:right-4 z-50 text-white/90 hover:text-white bg-black/10 hover:bg-black/20 p-2 sm:p-3 rounded-full transition-all cursor-pointer hover:rotate-90"
-          >
-            <X className="w-4 h-4 sm:w-6 sm:h-6" />
-          </button>
-          <h3 id="reward-modal-title" className="text-lg sm:text-xl font-black text-white drop-shadow-md flex items-center justify-center gap-1.5 sm:gap-2 pr-6">
-            <Gift className="w-5 h-5 sm:w-6 sm:h-6" /> 달성 보상 확인
-          </h3>
-        </div>
+      <div className="px-5 sm:px-6 py-5 flex flex-col gap-4">
+        <p className="text-center text-xs sm:text-sm font-bold text-[#8a6a45] break-keep">
+          밤콩이를 정성껏 키워주시는 런너님을 위해<br />레벨 구간마다 특별한 선물이 기다리고 있어요! 🌰
+        </p>
 
-        <div className="p-4 sm:p-6 flex flex-col gap-3 sm:gap-4 relative z-10 overflow-y-auto max-h-[70vh] custom-scrollbar">
-          <p className="text-center text-xs sm:text-sm font-bold text-stone-600 mb-1 break-keep">
-            밤콩이를 정성껏 키워주시는 런너님을 위해<br/>레벨업 구간마다 특별한 선물이 기다리고 있어요! 🌰
-          </p>
-
-          {/* 100레벨 달성 보상 */}
-          <div className={`flex items-center gap-3 sm:gap-4 p-3 sm:p-4 rounded-xl sm:rounded-2xl border shadow-sm transition-colors ${level >= 100 ? 'bg-gradient-to-r from-amber-50 to-orange-50 border-amber-300' : 'bg-white border-stone-200'}`}>
-            <div className={`w-10 h-10 sm:w-12 sm:h-12 shrink-0 rounded-lg sm:rounded-xl flex items-center justify-center shadow-inner ${level >= 100 ? 'bg-amber-400 text-white shadow-md' : 'bg-stone-100 text-stone-400'}`}>
-              <Gift className="w-5 h-5 sm:w-7 sm:h-7" />
-            </div>
-            <div>
-              <div className={`text-[10px] sm:text-xs font-bold mb-0.5 sm:mb-1 ${level >= 100 ? 'text-amber-600' : 'text-stone-400'}`}>
-                {level >= 100 ? '100레벨 달성 완료 🎉' : '100레벨 달성 보상'}
-              </div>
-              <h4 className={`font-black text-base sm:text-lg ${level >= 100 ? 'text-stone-800' : 'text-stone-600'}`}>
-                5,000원 상품권
-              </h4>
-              <p className="text-[11px] sm:text-[12px] text-stone-500 font-medium break-keep mt-0.5">
-                상품권 코드를 보내드려요!
-              </p>
-            </div>
+        {/* 다음 목표까지 진행도 */}
+        <div className="rounded-2xl bg-[#fbf1de] border border-[#efdfc2] px-4 py-3">
+          <div className="flex items-center justify-between text-xs sm:text-sm font-black mb-2">
+            <span>현재 Lv.{level}</span>
+            <span className="text-amber-700">{next ? `다음 보상 Lv.${next.level}` : '모든 보상 달성!'}</span>
           </div>
-          {level >= 200 ? (
-            // [만렙] 200레벨 달성 완료 상태
-            <div className="flex items-center gap-3 sm:gap-4 bg-gradient-to-r from-purple-50 to-pink-50 p-3 sm:p-4 rounded-xl sm:rounded-2xl border border-purple-200 shadow-sm relative overflow-hidden group mt-2">
-              <div className="absolute inset-0 bg-white/20 -translate-x-full group-hover:animate-[shimmer_1.5s_infinite]"></div>
-              <div className="w-10 h-10 sm:w-12 sm:h-12 shrink-0 bg-gradient-to-br from-purple-400 to-pink-400 text-white rounded-lg sm:rounded-xl flex items-center justify-center shadow-md">
-                <Gift className="w-5 h-5 sm:w-6 sm:h-6" />
-              </div>
-              <div className="relative z-10">
-                <div className="text-[10px] sm:text-xs font-black text-purple-600 mb-0.5 sm:mb-1 animate-pulse">200레벨 달성 완료 ✨</div>
-                <h4 className="text-purple-900 font-black text-base sm:text-lg break-keep leading-tight">
-                  5,000원 상품권 +<br className="sm:hidden" /> 밤콩마스터 칭호
-                </h4>
-                <p className="text-[11px] sm:text-[12px] text-purple-600/80 font-bold break-keep mt-1">만렙 달성의 영광스러운 증표!</p>
-              </div>
-            </div>
-          ) : level >= 100 ? (
-            <div className="flex items-center gap-3 sm:gap-4 p-3 sm:p-4 rounded-xl sm:rounded-2xl border border-stone-200 bg-white shadow-sm mt-2">
-              <div className="w-10 h-10 sm:w-12 sm:h-12 shrink-0 rounded-lg sm:rounded-xl flex items-center justify-center bg-purple-50 text-purple-300 shadow-inner">
-                <Gift className="w-5 h-5 sm:w-7 sm:h-7" />
-              </div>
-              <div>
-                <div className="text-[10px] sm:text-xs font-bold text-purple-400 mb-0.5 sm:mb-1">
-                  최종 목표 (200레벨 달성 시 지급)
-                </div>
-                <h4 className="font-black text-base sm:text-lg text-stone-700 leading-tight">
-                  5,000원 상품권 +<br className="sm:hidden" /> 밤콩마스터 칭호
-                </h4>
-                <p className="text-[11px] sm:text-[12px] text-stone-500 font-medium break-keep mt-1">
-                  조금만 더 힘내서 최종 보상을 획득하세요!
-                </p>
-              </div>
-            </div>
-          ) : (
-            <div className="flex items-center gap-3 sm:gap-4 bg-stone-50 p-3 sm:p-4 rounded-xl sm:rounded-2xl border border-stone-200 shadow-sm border-dashed opacity-80 mt-2">
-              <div className="w-10 h-10 sm:w-12 sm:h-12 shrink-0 bg-stone-200 text-stone-500 rounded-lg sm:rounded-xl flex items-center justify-center shadow-inner">
-                <HelpCircle className="w-5 h-5 sm:w-7 sm:h-7" />
-              </div>
-              <div>
-                <div className="text-[10px] sm:text-xs font-bold text-stone-400 mb-0.5 sm:mb-1">최종 보상 (100레벨 달성 시 공개)</div>
-                <h4 className="text-stone-600 font-black text-base sm:text-lg">??? (비밀)</h4>
-                <p className="text-[11px] sm:text-[12px] text-stone-400 font-medium break-keep mt-0.5">100레벨을 달성하고 특별한 보상을 확인하세요!</p>
-              </div>
-            </div>
+          <div
+            role="progressbar"
+            aria-label="다음 보상까지 진행도"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(progress)}
+            className="h-3 rounded-full bg-[#efe0c4] shadow-[inset_0_2px_3px_rgba(92,58,22,0.18)] overflow-hidden"
+          >
+            <motion.div
+              initial={{ width: 0 }}
+              animate={{ width: `${progress}%` }}
+              transition={{ type: 'spring', stiffness: 90, damping: 20, delay: 0.15 }}
+              className="h-full rounded-full bg-gradient-to-r from-amber-400 to-orange-500"
+            />
+          </div>
+          {next && (
+            <p className="mt-1.5 text-[11px] font-bold text-[#a8865c] text-right tabular-nums">
+              {next.level - level}레벨 남았어요
+            </p>
           )}
         </div>
 
-        <div className="p-3 sm:p-4 bg-stone-100/50 border-t border-stone-200 text-center relative z-10">
-          <p className="text-[10px] sm:text-[11px] font-bold text-stone-500 break-keep">
-            ※ 보상 내용은 길드 상황에 따라 변경될 수 있습니다.
-          </p>
-        </div>
+        {/* 보상 목록 (타임라인) */}
+        <ol className="relative flex flex-col gap-3 pl-1">
+          <span aria-hidden className="absolute left-[1.6rem] top-6 bottom-6 w-[3px] rounded-full bg-[#efe0c4]" />
+          {MILESTONES.map((m, i) => {
+            const isDone = level >= m.level;
+            const isHidden = m.hiddenUntil !== undefined && level < m.hiddenUntil;
+            const Icon = isHidden ? Lock : m.Icon;
+            return (
+              <motion.li
+                key={m.level}
+                initial={{ opacity: 0, x: -10 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ delay: 0.1 + i * 0.08 }}
+                className={`relative flex items-center gap-3 sm:gap-4 p-3 sm:p-4 rounded-2xl border ${
+                  isDone ? `bg-gradient-to-r ${m.tone.done}` : isHidden ? 'bg-white/50 border-dashed border-[#e2cfad]' : 'bg-white border-[#efe2c9]'
+                }`}
+              >
+                <span
+                  className={`relative z-10 grid place-items-center w-11 h-11 sm:w-12 sm:h-12 rounded-full shrink-0 ${
+                    isDone ? `bg-gradient-to-b ${m.tone.icon} text-white` : 'bg-[#f3e6cc] text-[#b39770]'
+                  }`}
+                >
+                  <Icon className="w-5 h-5 sm:w-6 sm:h-6" aria-hidden />
+                  {isDone && (
+                    <span className="absolute -bottom-0.5 -right-0.5 grid place-items-center w-5 h-5 rounded-full bg-emerald-500 border-2 border-[#fffaf1]">
+                      <Check className="w-3 h-3 text-white" strokeWidth={3} aria-hidden />
+                    </span>
+                  )}
+                </span>
+                <div className="min-w-0">
+                  <p className={`text-[11px] sm:text-xs font-black ${isDone ? m.tone.text : 'text-[#a8865c]'}`}>
+                    Lv.{m.level} {isDone ? '달성 완료 🎉' : isHidden ? `· Lv.${m.hiddenUntil} 달성 시 공개` : '달성 시 지급'}
+                  </p>
+                  <h3 className={`font-black text-[15px] sm:text-base leading-snug break-keep ${isHidden ? 'text-[#a8865c]' : ''}`}>
+                    {isHidden ? '??? (비밀 보상)' : m.title}
+                  </h3>
+                  <p className="text-[11px] sm:text-xs font-bold text-[#8a6a45] break-keep mt-0.5">
+                    {isHidden ? '먼저 앞의 목표를 달성해 보세요!' : m.desc}
+                  </p>
+                </div>
+              </motion.li>
+            );
+          })}
+        </ol>
       </div>
-    </div>
+    </GameModal>
   );
 }

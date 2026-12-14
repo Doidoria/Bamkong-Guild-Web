@@ -3,8 +3,10 @@
 
 import React, { useState } from 'react';
 import { domToPng } from 'modern-screenshot'; 
-import { Camera, Download, Send, X, Loader2 } from 'lucide-react';
+import { Camera, Download, Send, Loader2 } from 'lucide-react';
+import { toast } from 'sonner';
 import { shareRoomToDiscord } from '../actions';
+import GameModal from '../../components/GameModal';
 
 const MAX_UPLOAD_BYTES = 3.5 * 1024 * 1024;
 
@@ -68,7 +70,7 @@ export default function ShareRoomModal({ roomRef, onClose, userName }: ShareRoom
       setPreviewUrl(dataUrl);
     } catch (error) {
       console.error('캡처 실패:', error);
-      alert('화면 캡처에 실패했습니다. (관리자에게 문의해 주세요)');
+      toast.error('화면 캡처에 실패했습니다. (관리자에게 문의해 주세요)');
     } finally {
       setIsCapturing(false);
     }
@@ -89,7 +91,7 @@ export default function ShareRoomModal({ roomRef, onClose, userName }: ShareRoom
     try {
       const blob = await compressForDiscord(previewUrl);
       if (blob.size > MAX_UPLOAD_BYTES) {
-        alert('이미지 용량이 너무 큽니다. 다시 캡처해 주세요.');
+        toast.error('이미지 용량이 너무 큽니다. 다시 캡처해 주세요.');
         return;
       }
 
@@ -97,59 +99,72 @@ export default function ShareRoomModal({ roomRef, onClose, userName }: ShareRoom
       formData.append('file', blob, 'room.jpg');
 
       const result = await shareRoomToDiscord(formData);
-      alert(result.message);
-      if (result.ok) onClose();
+      if (result.ok) {
+        toast.success(result.message);
+        onClose();
+      } else {
+        toast.error(result.message);
+      }
     } catch (error) {
       console.error('디스코드 전송 실패:', error);
-      alert('디스코드 전송에 실패했습니다.');
+      toast.error('디스코드 전송에 실패했습니다.');
     } finally {
       setIsSending(false);
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-      <div className="bg-stone-900 border border-white/10 rounded-3xl shadow-2xl w-full max-w-2xl overflow-hidden flex flex-col">
-        <div className="p-6 border-b border-white/10 flex justify-between items-center bg-stone-800/50">
-          <h3 className="text-xl font-bold text-stone-200 flex items-center gap-2">
-            <Camera className="w-5 h-5 text-amber-400" />
-            내 방 자랑하기
-          </h3>
-          <button onClick={onClose} className="text-stone-400 hover:text-white transition-colors">
-            <X className="w-6 h-6" />
-          </button>
-        </div>
+  const isBusy = isCapturing || isSending;
 
-        <div className="p-8 flex flex-col items-center justify-center min-h-[300px]">
-          {!previewUrl ? (
-            <button 
-              onClick={handleCapture}
-              disabled={isCapturing}
-              className="flex flex-col items-center gap-4 group"
-            >
-              <div className="w-20 h-20 rounded-full bg-amber-500/10 border-2 border-amber-500/30 flex items-center justify-center group-hover:bg-amber-500/20 group-hover:scale-110 transition-all duration-300">
-                {isCapturing ? <Loader2 className="w-8 h-8 text-amber-500 animate-spin" /> : <Camera className="w-8 h-8 text-amber-500" />}
-              </div>
-              <span className="text-stone-300 font-medium group-hover:text-amber-400 transition-colors">
-                {isCapturing ? '방을 촬영하는 중...' : '클릭하여 멋진 방 캡처하기'}
-              </span>
-            </button>
-          ) : (
-            <div className="w-full flex flex-col gap-6">
-              <img src={previewUrl} alt="Preview" className="w-full rounded-xl border border-white/10 shadow-lg object-contain bg-black" />
-              <div className="flex gap-4 w-full">
-                <button onClick={handleDownload} className="flex-1 flex items-center justify-center gap-2 bg-stone-700 hover:bg-stone-600 text-white py-3 rounded-xl font-bold transition-colors">
-                  <Download className="w-5 h-5" /> 이미지 저장
-                </button>
-                <button onClick={handleDiscordShare} disabled={isSending} className="flex-1 flex items-center justify-center gap-2 bg-[#5865F2] hover:bg-[#4752C4] text-white py-3 rounded-xl font-bold transition-colors disabled:opacity-50">
-                  {isSending ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />} 
-                  {isSending ? '전송 중...' : '디스코드 자랑하기'}
-                </button>
-              </div>
+  return (
+    <GameModal
+      isOpen
+      onClose={onClose}
+      title="내 방 자랑하기"
+      Icon={Camera}
+      size="max-w-2xl"
+      closeDisabled={isBusy}
+    >
+      <div className="p-5 sm:p-7 flex flex-col items-center justify-center min-h-[280px]">
+        {!previewUrl ? (
+          <button
+            onClick={handleCapture}
+            disabled={isCapturing}
+            className="group flex flex-col items-center gap-4 p-6 rounded-3xl border-2 border-dashed border-[#e2cfad] hover:border-amber-400 hover:bg-amber-50/60 transition-colors w-full max-w-sm"
+          >
+            <span className="grid place-items-center w-20 h-20 rounded-full bg-gradient-to-b from-amber-300 to-orange-500 shadow-[0_4px_0_#b45309] text-white group-hover:scale-105 transition-transform">
+              {isCapturing ? <Loader2 className="w-8 h-8 animate-spin" /> : <Camera className="w-8 h-8" />}
+            </span>
+            <span className="font-black text-[#5c3a16]">
+              {isCapturing ? '방을 촬영하는 중...' : '눌러서 지금 방을 캡처하기'}
+            </span>
+            <span className="text-xs font-bold text-[#a8865c] break-keep">캡처한 사진은 저장하거나 디스코드에 바로 자랑할 수 있어요</span>
+          </button>
+        ) : (
+          <div className="w-full flex flex-col gap-5">
+            <img src={previewUrl} alt="캡처한 내 방 미리보기" className="w-full rounded-2xl border-4 border-white shadow-[0_12px_28px_-12px_rgba(92,58,22,0.55)] object-contain bg-[#2a1a0b]" />
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                onClick={handleDownload}
+                disabled={isSending}
+                className="flex items-center justify-center gap-2 py-3 rounded-2xl font-black bg-white text-[#5c3a16] border border-[#e8d5b5] border-b-4 border-b-[#d9c19a] hover:bg-[#fff6e6] active:translate-y-[2px] active:border-b-2 transition-all disabled:opacity-50"
+              >
+                <Download className="w-5 h-5" /> 이미지 저장
+              </button>
+              <button
+                onClick={handleDiscordShare}
+                disabled={isSending}
+                className="flex items-center justify-center gap-2 py-3 rounded-2xl font-black text-white bg-gradient-to-b from-[#6b77f5] to-[#5865F2] border-b-4 border-[#3c46b8] hover:brightness-105 active:translate-y-[2px] active:border-b-2 transition-all disabled:opacity-50"
+              >
+                {isSending ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}
+                {isSending ? '전송 중...' : '디스코드 자랑하기'}
+              </button>
             </div>
-          )}
-        </div>
+            <button onClick={() => setPreviewUrl(null)} disabled={isSending} className="self-center text-xs font-bold text-[#a8865c] hover:text-[#5c3a16] underline underline-offset-4 disabled:opacity-50">
+              다시 찍기
+            </button>
+          </div>
+        )}
       </div>
-    </div>
+    </GameModal>
   );
 }
