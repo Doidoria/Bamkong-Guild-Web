@@ -1,11 +1,28 @@
 // app/game/room/page.tsx
 'use client';
 
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback, type PointerEvent as ReactPointerEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, Save, Box, ChevronUp, ChevronDown, Package, Lock, Store, Hand } from 'lucide-react';
+import { ArrowLeft, Save, Box, ChevronUp, ChevronDown, Package, Lock, Store, Hand, RotateCw, Archive } from 'lucide-react';
 import { useBamkongGrowth } from '../hooks/useBamkongGrowth';
-import { INVENTORY_ITEMS, InventoryItem } from './constants/inventory';
+import { INVENTORY_ITEMS, findInventoryItem, type InventoryItem } from './constants/inventory';
+import {
+  GRID_SIZE,
+  STAGE_H,
+  STAGE_W,
+  WALL_ELEVATION,
+  Z,
+  anchorOf,
+  checkPlacement,
+  findFreeSpot,
+  polygonOf,
+  rectOf,
+  toGrid,
+  toPercent,
+  toScreen,
+  type Point,
+  type RoomItemPosition,
+} from './roomGrid';
 import { motion, AnimatePresence, MotionConfig } from 'framer-motion';
 import { getIsAdmin } from '../actions';
 import { toast } from 'sonner';
@@ -19,21 +36,33 @@ import {
 } from '@/app/admin/game/actions';
 import { claimLevelReward, equipSkin, loadRoom, saveRoomLayout } from './roomActions';
 import Link from 'next/link';
-import IsometricItem from './components/IsometricItem';
-import RoamingCharacter from './components/RoamingCharacter';
+import IsometricItem, { type ItemKeyAction } from './components/IsometricItem';
+import RoamingCharacter, { type WalkTarget } from './components/RoamingCharacter';
+import RoomStage from './components/RoomStage';
 import ShareRoomModal from './components/ShareRoomModal';
 import RandomBoxEffect from './components/RandomBoxEffect';
 import AdminRoomPanel from './components/AdminRoomPanel';
 import WardrobeModal from './components/WardrobeModal';
 import { PILL, PointsPill } from '../components/GameShell';
-interface RoomItem {
+const findItem = (itemId: string): InventoryItem | null => findInventoryItem(itemId) ?? null;
+
+/** 드래그 중인 가구: 잡은 지점(타일 기준)과 미리보기 위치 */
+interface DragState {
   id: string;
-  xPos: number;
-  yPos: number;
+  grab: Point;
+  preview: RoomItemPosition;
+  valid: boolean;
 }
 
-const findItem = (itemId: string): InventoryItem | null =>
-    INVENTORY_ITEMS.find((item) => item.id === itemId) ?? null;
+const KEY_MOVES: Partial<Record<ItemKeyAction, [number, number]>> = {
+  left: [-1, 0],
+  right: [1, 0],
+  up: [0, -1],
+  down: [0, 1],
+};
+
+const layoutKey = (items: RoomItemPosition[]) =>
+  JSON.stringify([...items].sort((a, b) => a.id.localeCompare(b.id)));
 
 /** 옷 갈아입기 파티클: 렌더 중 Math.random 호출을 피하려고 모듈 로드 시 한 번만 계산 */
 const EQUIP_PARTICLES = Array.from({ length: 24 }, (_, i) => {
@@ -48,7 +77,13 @@ const ROOM_BUTTON =
 
 export default function BamkongRoomPage() {
   const router = useRouter();
-  const [placedItems, setPlacedItems] = useState<RoomItem[]>([]);
+  const [placedItems, setPlacedItems] = useState<RoomItemPosition[]>([]);
+  const [savedKey, setSavedKey] = useState('[]'); // 마지막으로 저장된 배치 (변경 여부 표시용)
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [drag, setDrag] = useState<DragState | null>(null);
+  const [walkTarget, setWalkTarget] = useState<WalkTarget | null>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const stageTapRef = useRef<{ id: number; x: number; y: number } | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [isNight, setIsNight] = useState(false);
@@ -87,10 +122,11 @@ export default function BamkongRoomPage() {
   const roomRef = useRef<HTMLElement>(null);
 
   // 관리자 패널: 보유/배치 강제 설정 (서버에서 관리자 검증)
-  const syncAdminActionToDB = async (newOwned: string[], newPlaced: RoomItem[]) => {
+  const syncAdminActionToDB = async (newOwned: string[], newPlaced: RoomItemPosition[]) => {
     if (!user?.id) return;
     const result = await adminSetRoomItems(user.id, newOwned, newPlaced);
     if (!result.ok) toast.error(result.message);
+    else setSavedKey(layoutKey(newPlaced));
   };
 
   // 방 데이터 로드 (첫 방문이면 서버가 랜덤 가구를 지급하고 연출용 ID를 돌려줌)
@@ -110,6 +146,7 @@ export default function BamkongRoomPage() {
         setOwnedItems(room.ownedItems);
         setClaimedLevelRewards(room.claimedLevelRewards);
         setPlacedItems(room.placedItems);
+        setSavedKey(layoutKey(room.placedItems));
         if (room.unlockedSkins.length > 0) setUnlockedSkins(room.unlockedSkins);
         if (room.equippedSkin !== null) setCurrentSkin(room.equippedSkin);
 
@@ -166,16 +203,23 @@ export default function BamkongRoomPage() {
     setRewardItem(null);
   };
 
+  /** 보관함 ↔ 방: 꺼낼 때는 기본 위치 근처의 빈칸에 놓음 */
   const toggleItemPlacement = (itemId: string) => {
-    setPlacedItems(prev => {
-      const exists = prev.find(item => item.id === itemId);
-      if (exists) {
-        return prev.filter(item => item.id !== itemId);
-      } else {
-        const defaultData = INVENTORY_ITEMS.find(item => item.id === itemId);
-        return [...prev, { id: itemId, xPos: defaultData!.xPos, yPos: defaultData!.yPos }]; 
-      }
-    });
+    const exists = placedItems.some((item) => item.id === itemId);
+    if (exists) {
+      setPlacedItems((prev) => prev.filter((item) => item.id !== itemId));
+      if (selectedId === itemId) setSelectedId(null);
+      return;
+    }
+    const item = findInventoryItem(itemId);
+    if (!item) return;
+    const spot = findFreeSpot(itemId, { gx: item.defaultCell[0], gy: item.defaultCell[1] }, placedItems);
+    if (!spot) {
+      toast('방에 빈 자리가 없어요. 다른 가구를 먼저 보관함에 넣어 주세요.');
+      return;
+    }
+    setPlacedItems((prev) => [...prev, spot]);
+    setSelectedId(itemId);
   };
 
   const handleItemInteract = (itemId: string) => {
@@ -236,10 +280,117 @@ export default function BamkongRoomPage() {
     toast.info('외형이 기본 진화형으로 초기화되었습니다. 🔄');
   };
 
-  const handlePositionChange = (id: string, newX: number, newY: number) => {
-    setPlacedItems(prev => 
-      prev.map(item => item.id === id ? { ...item, xPos: newX, yPos: newY } : item)
-    );
+  /** 화면 좌표(client px) → 스테이지 좌표(1920x1080 기준 px) */
+  const clientToStage = useCallback((clientX: number, clientY: number): Point | null => {
+    const rect = stageRef.current?.getBoundingClientRect();
+    if (!rect || rect.width === 0) return null;
+    return {
+      x: ((clientX - rect.left) / rect.width) * STAGE_W,
+      y: ((clientY - rect.top) / rect.height) * STAGE_H,
+    };
+  }, []);
+
+  /** 포인터가 가리키는 타일 좌표 (벽 장식은 벽 높이만큼 내려서 바닥 기준으로) */
+  const pointerToGrid = (item: InventoryItem, clientX: number, clientY: number): Point | null => {
+    const p = clientToStage(clientX, clientY);
+    if (!p) return null;
+    return toGrid(p.x, item.layer === 'wall' ? p.y + WALL_ELEVATION : p.y);
+  };
+
+  /** 다른 가구를 건드리지 않고 한 가구만 바꿈 (놓을 수 없으면 false) */
+  const tryUpdateItem = (next: RoomItemPosition): boolean => {
+    const others = placedItems.filter((p) => p.id !== next.id);
+    if (checkPlacement(next, others) !== null) return false;
+    setPlacedItems((prev) => prev.map((p) => (p.id === next.id ? next : p)));
+    return true;
+  };
+
+  const handleDragStart = (id: string, clientX: number, clientY: number) => {
+    const item = findInventoryItem(id);
+    const pos = placedItems.find((p) => p.id === id);
+    const g = item && pointerToGrid(item, clientX, clientY);
+    if (!item || !pos || !g) return;
+    const r = rectOf(item, pos);
+    setDrag({ id, grab: { x: g.x - r.gx, y: g.y - r.gy }, preview: pos, valid: true });
+  };
+
+  const handleDragMove = (id: string, clientX: number, clientY: number) => {
+    const item = findInventoryItem(id);
+    const g = item && pointerToGrid(item, clientX, clientY);
+    if (!item || !g) return;
+
+    setDrag((prev) => {
+      if (!prev || prev.id !== id) return prev;
+      const r = rectOf(item, prev.preview);
+      const clampCell = (v: number, size: number) => Math.min(GRID_SIZE - size, Math.max(0, Math.round(v)));
+      const preview: RoomItemPosition = {
+        ...prev.preview,
+        gx: item.layer === 'wall' ? 0 : clampCell(g.x - prev.grab.x, r.w),
+        gy: clampCell(g.y - prev.grab.y, r.d),
+      };
+      if (preview.gx === prev.preview.gx && preview.gy === prev.preview.gy) return prev;
+      const others = placedItems.filter((p) => p.id !== id);
+      return { ...prev, preview, valid: checkPlacement(preview, others) === null };
+    });
+  };
+
+  const handleDragEnd = (id: string) => {
+    if (!drag || drag.id !== id) return;
+    if (drag.valid) {
+      setPlacedItems((prev) => prev.map((p) => (p.id === id ? drag.preview : p)));
+    } else {
+      toast('여기에는 놓을 수 없어요. 다른 가구와 겹치지 않는 곳에 놓아 주세요.');
+    }
+    setDrag(null);
+  };
+
+  const handleRotate = (id: string) => {
+    const item = findInventoryItem(id);
+    const pos = placedItems.find((p) => p.id === id);
+    if (!item || !pos || item.layer === 'wall') return;
+
+    const flipped = { ...pos, flip: !pos.flip };
+    if (tryUpdateItem(flipped)) return;
+    // 그 자리에서 돌릴 공간이 없으면 가까운 빈칸에서 돌림
+    const others = placedItems.filter((p) => p.id !== id);
+    const spot = findFreeSpot(id, flipped, others);
+    if (spot && spot.flip === flipped.flip) tryUpdateItem(spot);
+    else toast('돌릴 공간이 부족해요. 주변 가구를 조금 옮겨 주세요.');
+  };
+
+  const handleStore = (id: string) => {
+    setPlacedItems((prev) => prev.filter((p) => p.id !== id));
+    setSelectedId(null);
+  };
+
+  const handleKeyAction = (id: string, action: ItemKeyAction) => {
+    const move = KEY_MOVES[action];
+    if (move) {
+      const pos = placedItems.find((p) => p.id === id);
+      const item = findInventoryItem(id);
+      if (!pos || !item) return;
+      const [dx, dy] = item.layer === 'wall' ? [0, move[0] + move[1]] : move;
+      tryUpdateItem({ ...pos, gx: pos.gx + dx, gy: pos.gy + dy });
+    } else if (action === 'rotate') handleRotate(id);
+    else if (action === 'store') handleStore(id);
+    else if (action === 'interact') handleItemInteract(id);
+  };
+
+  // 빈 바닥 탭: 선택 해제 + 캐릭터 이동 (스크롤로 끝난 터치는 pointercancel이라 여기 안 옴)
+  const handleStagePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    stageTapRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  };
+  const handleStagePointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const tap = stageTapRef.current;
+    stageTapRef.current = null;
+    if (!tap || tap.id !== e.pointerId || Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 8) return;
+    setSelectedId(null);
+    const p = clientToStage(e.clientX, e.clientY);
+    if (!p) return;
+    const g = toGrid(p.x, p.y);
+    if (g.x >= 0 && g.y >= 0 && g.x <= GRID_SIZE && g.y <= GRID_SIZE) {
+      setWalkTarget({ x: g.x, y: g.y, nonce: Date.now() });
+    }
   };
 
     const handleSaveRoom = async () => {
@@ -253,6 +404,7 @@ export default function BamkongRoomPage() {
         return;
       }
       setPlacedItems(result.data);
+      setSavedKey(layoutKey(result.data));
       toast.success('밤콩이의 방이 예쁘게 저장되었습니다! 🌰');
     } catch (error) {
       console.error('방 저장 실패:', error);
@@ -275,6 +427,14 @@ export default function BamkongRoomPage() {
 
   const ownedInventory = INVENTORY_ITEMS.filter((item) => ownedItems.includes(item.id));
   const placedCount = placedItems.length;
+  const isDirty = layoutKey(placedItems) !== savedKey;
+  const shownItems = drag
+    ? placedItems.map((p) => (p.id === drag.id ? drag.preview : p))
+    : placedItems;
+  const selectedItem = selectedId ? findInventoryItem(selectedId) : undefined;
+  const selectedPos = selectedId ? shownItems.find((p) => p.id === selectedId) : undefined;
+  const guideItem = drag ? findInventoryItem(drag.id) : selectedItem;
+  const guidePos = drag ? drag.preview : selectedPos;
 
   return (
     <MotionConfig reducedMotion="user">
@@ -294,10 +454,16 @@ export default function BamkongRoomPage() {
           <button
             onClick={handleSaveRoom}
             disabled={isSaving}
-            className={`${ROOM_BUTTON} bg-gradient-to-b from-amber-400 to-orange-500 border-orange-700/80 text-white [text-shadow:0_1px_0_rgba(124,45,18,0.35)]`}
+            className={`${ROOM_BUTTON} relative bg-gradient-to-b from-amber-400 to-orange-500 border-orange-700/80 text-white [text-shadow:0_1px_0_rgba(124,45,18,0.35)]`}
           >
             <Save className="w-4 h-4" aria-hidden />
             {isSaving ? '저장 중...' : '배치 저장'}
+            {isDirty && !isSaving && (
+              <span className="absolute -top-1.5 -right-1.5 flex h-3.5 w-3.5" aria-label="저장하지 않은 변경 사항이 있어요">
+                <span className="absolute inset-0 rounded-full bg-red-400 opacity-75 motion-safe:animate-ping" />
+                <span className="relative h-3.5 w-3.5 rounded-full bg-red-500 border-2 border-white" />
+              </span>
+            )}
           </button>
           <Link
             href="/game/room/shop"
@@ -366,58 +532,90 @@ export default function BamkongRoomPage() {
 
       {/* 메인 방 렌더링 영역 */}
       <main ref={roomRef} className="flex-1 w-full h-full relative z-10">
-        <div className="absolute inset-0 w-full h-full overflow-hidden">
-          <img src="/images/room/isometric-room-bg.jpg" alt="" className="absolute inset-0 w-full h-full object-cover z-0 pointer-events-none" />
-          <div className={`absolute inset-0 bg-indigo-950/50 mix-blend-multiply pointer-events-none transition-opacity duration-1000 z-0 ${isNight ? 'opacity-100' : 'opacity-0'}`}></div>
-          {level >= 110 ? (
-            <Link href="/game/room/minigames" aria-label="밤콩 오락실 포탈 (포인트 획득처)" className="absolute top-[85%] left-[70%] z-20 group cursor-pointer hover:scale-105 transition-transform">
-              <img src="/images/room/portal.png" alt="" className="w-24 md:w-32 drop-shadow-[0_0_20px_rgba(167,139,250,0.6)] animate-[pulse_3s_infinite]" />
-              <PortalTooltip title="밤콩 오락실 포탈" sub="💰 포인트 획득처" />
-            </Link>
-          ) : (
-            <div className="absolute top-[85%] left-[70%] z-20 group cursor-not-allowed" aria-label="포탈 잠김: Lv.110 달성 시 해금">
-              <div className="relative flex items-center justify-center">
-                <img src="/images/room/portal.png" alt="" className="w-24 md:w-32 opacity-40 grayscale blur-[2px]" />
-                <span className="absolute grid place-items-center w-10 h-10 rounded-full bg-[#fffaf1]/90 border border-[#e8d5b5] text-[#8a6a45]">
-                  <Lock className="w-5 h-5" aria-hidden />
-                </span>
-              </div>
-              <PortalTooltip title="🔒 Lv.110 달성 시 해금" sub="포인트 획득처" locked />
-            </div>
-          )}
-          <div className="absolute inset-0 flex items-center justify-center">
-            <div className="relative w-full max-w-[1920px] h-full">
-              {placedItems.map((placedItem) => {
-                const defaultItem = INVENTORY_ITEMS.find(item => item.id === placedItem.id);
-                if (!defaultItem) return null;
-                
-                return (
-                  <IsometricItem 
-                    key={placedItem.id}
-                    id={placedItem.id}
-                    name={defaultItem.name}
-                    src={defaultItem.src}
-                    xPos={placedItem.xPos} 
-                    yPos={placedItem.yPos}
-                    baseZIndex={defaultItem.baseZIndex}
-                    sizeClass={defaultItem.sizeClass}
-                    isLightSource={defaultItem.isLightSource}
-                    isNight={isNight}
-                    onPositionChange={handlePositionChange}
-                    onInteract={handleItemInteract}
-                  />
-                )
-              })}
-              
-              <RoamingCharacter 
-                level={level} 
-                isEvolved={isEvolved} 
-                evolutionId={currentSkin || evolutionId}
-                userName={user?.guildNickname || user?.name || '밤콩이'}
+        <RoomStage stageRef={stageRef} isNight={isNight}>
+          <div
+            className="absolute inset-0"
+            onPointerDown={handleStagePointerDown}
+            onPointerUp={handleStagePointerUp}
+          >
+            <img src="/images/room/isometric-room-bg.jpg" alt="" draggable={false} className="absolute inset-0 w-full h-full pointer-events-none select-none" />
+            <div
+              className={`absolute inset-0 bg-indigo-950/50 mix-blend-multiply pointer-events-none transition-opacity duration-1000 ${isNight ? 'opacity-100' : 'opacity-0'}`}
+              style={{ zIndex: Z.night }}
+            />
+
+            {/* 배치 가이드: 드래그 중엔 바닥 칸 + 놓일 자리, 선택만 했을 땐 차지한 칸 */}
+            {guideItem && guidePos && (
+              <PlacementGuide item={guideItem} pos={guidePos} showGrid={!!drag} valid={drag ? drag.valid : true} />
+            )}
+
+            {shownItems.map((pos) => {
+              const item = findInventoryItem(pos.id);
+              if (!item) return null;
+              return (
+                <IsometricItem
+                  key={pos.id}
+                  item={item}
+                  pos={pos}
+                  isNight={isNight}
+                  isSelected={selectedId === pos.id}
+                  isDragging={drag?.id === pos.id}
+                  isInvalid={drag?.id === pos.id && !drag.valid}
+                  onSelect={setSelectedId}
+                  onInteract={handleItemInteract}
+                  onDragStart={handleDragStart}
+                  onDragMove={handleDragMove}
+                  onDragEnd={handleDragEnd}
+                  onKeyAction={handleKeyAction}
+                />
+              );
+            })}
+
+            {/* 선택한 가구 도구 (회전 / 보관) */}
+            {selectedItem && selectedPos && !drag && (
+              <ItemToolbar
+                item={selectedItem}
+                pos={selectedPos}
+                onRotate={() => handleRotate(selectedItem.id)}
+                onStore={() => handleStore(selectedItem.id)}
               />
+            )}
+
+            <RoamingCharacter
+              level={level}
+              isEvolved={isEvolved}
+              evolutionId={currentSkin || evolutionId}
+              userName={user?.guildNickname || user?.name || '밤콩이'}
+              placedItems={placedItems}
+              walkTarget={walkTarget}
+            />
+
+            {/* 오락실 포탈: 계단 쪽 출구 (그리드 밖 고정 위치) */}
+            <div
+              className="absolute w-[6.67%]"
+              style={{ left: '70%', top: '85%', zIndex: Z.portal }}
+              onPointerDown={(e) => e.stopPropagation()}
+              onPointerUp={(e) => e.stopPropagation()}
+            >
+              {level >= 110 ? (
+                <Link href="/game/room/minigames" aria-label="밤콩 오락실 포탈 (포인트 획득처)" className="relative block group cursor-pointer hover:scale-105 transition-transform">
+                  <img src="/images/room/portal.png" alt="" draggable={false} className="w-full drop-shadow-[0_0_20px_rgba(167,139,250,0.6)] animate-[pulse_3s_infinite]" />
+                  <PortalTooltip title="밤콩 오락실 포탈" sub="💰 포인트 획득처" />
+                </Link>
+              ) : (
+                <div className="relative group cursor-not-allowed" aria-label="포탈 잠김: Lv.110 달성 시 해금">
+                  <div className="relative flex items-center justify-center">
+                    <img src="/images/room/portal.png" alt="" draggable={false} className="w-full opacity-40 grayscale blur-[2px]" />
+                    <span className="absolute grid place-items-center w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-[#fffaf1]/90 border border-[#e8d5b5] text-[#8a6a45]">
+                      <Lock className="w-4 h-4 sm:w-5 sm:h-5" aria-hidden />
+                    </span>
+                  </div>
+                  <PortalTooltip title="🔒 Lv.110 달성 시 해금" sub="포인트 획득처" locked />
+                </div>
+              )}
             </div>
           </div>
-        </div>
+        </RoomStage>
       </main>
 
       <AnimatePresence>
@@ -482,7 +680,7 @@ export default function BamkongRoomPage() {
           <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 pb-6 sm:pb-8">
             <p className="flex items-center gap-1.5 mb-3 text-xs sm:text-sm font-bold text-[#8a6a45] break-keep">
               <Hand className="w-4 h-4 shrink-0" aria-hidden />
-              가구를 눌러 꺼내거나 넣고, 방에서 끌어서 옮겨 보세요. 다 꾸몄다면 <b className="text-amber-700">배치 저장</b>!
+              가구를 눌러 꺼내거나 넣고, 방에서 끌어서 칸에 맞춰 옮겨 보세요. 가구를 누르면 회전할 수 있어요. 다 꾸몄다면 <b className="text-amber-700">배치 저장</b>!
             </p>
             {ownedInventory.length === 0 ? (
               <p className="py-8 text-center text-sm font-bold text-[#a8865c]">아직 가구가 없어요. 레벨 보상 상자로 가구를 모아 보세요!</p>
@@ -534,5 +732,79 @@ function PortalTooltip({ title, sub, locked }: { title: string; sub: string; loc
       <span className="text-xs font-black text-amber-700">{sub}</span>
       <span aria-hidden className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-3 h-3 rotate-45 bg-[#fffaf1] border-b border-r border-[#e8d5b5]" />
     </span>
+  );
+}
+
+/** SVG polygon points 문자열 (1920x1080 viewBox 기준) */
+const toPoints = (points: Point[]) => points.map((p) => `${p.x},${p.y}`).join(' ');
+
+/** 배치 가이드: 바닥 칸 격자 + 가구가 차지하는(놓일) 칸 */
+function PlacementGuide({ item, pos, showGrid, valid }: {
+  item: InventoryItem;
+  pos: RoomItemPosition;
+  showGrid: boolean;
+  valid: boolean;
+}) {
+  const lines = useMemo(() => {
+    const out: [Point, Point][] = [];
+    for (let i = 0; i <= GRID_SIZE; i++) {
+      out.push([toScreen(i, 0), toScreen(i, GRID_SIZE)]);
+      out.push([toScreen(0, i), toScreen(GRID_SIZE, i)]);
+    }
+    return out;
+  }, []);
+  const color = valid ? '74,222,128' : '248,113,113';
+
+  return (
+    <svg
+      viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+      preserveAspectRatio="none"
+      className="absolute inset-0 w-full h-full pointer-events-none"
+      style={{ zIndex: Z.guide }}
+      aria-hidden
+    >
+      {showGrid &&
+        lines.map(([a, b], i) => (
+          <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="rgba(255,250,241,0.28)" strokeWidth={1.5} />
+        ))}
+      <polygon
+        points={toPoints(polygonOf(rectOf(item, pos)))}
+        fill={`rgba(${color},${showGrid ? 0.35 : 0.18})`}
+        stroke={`rgba(${color},0.9)`}
+        strokeWidth={3}
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+/** 선택한 가구 아래에 뜨는 도구 */
+function ItemToolbar({ item, pos, onRotate, onStore }: {
+  item: InventoryItem;
+  pos: RoomItemPosition;
+  onRotate: () => void;
+  onStore: () => void;
+}) {
+  const anchor = toPercent(anchorOf(item, pos));
+  const button =
+    'inline-flex items-center gap-1 h-8 px-2.5 rounded-xl text-xs font-black border-b-2 shadow-md transition-[filter,transform] hover:brightness-105 active:translate-y-px';
+  return (
+    <div
+      className="absolute flex gap-1.5 -translate-x-1/2 translate-y-2"
+      style={{ left: `${anchor.left}%`, top: `${anchor.top}%`, zIndex: Z.toolbar }}
+      onPointerDown={(e) => e.stopPropagation()}
+      onPointerUp={(e) => e.stopPropagation()}
+    >
+      {item.layer !== 'wall' && (
+        <button type="button" onClick={onRotate} className={`${button} bg-[#fffaf1] border-[#d9bf94] text-[#5c3a16]`}>
+          <RotateCw className="w-3.5 h-3.5" aria-hidden />
+          회전
+        </button>
+      )}
+      <button type="button" onClick={onStore} className={`${button} bg-[#fffaf1] border-[#d9bf94] text-[#5c3a16]`}>
+        <Archive className="w-3.5 h-3.5" aria-hidden />
+        보관
+      </button>
+    </div>
   );
 }

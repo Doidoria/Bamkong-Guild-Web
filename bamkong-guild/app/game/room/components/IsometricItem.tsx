@@ -1,97 +1,136 @@
 // app/game/room/components/IsometricItem.tsx
 'use client';
-import React, { useRef } from 'react';
-import { motion, useAnimation } from 'framer-motion';
+
+import { useRef, type KeyboardEvent, type PointerEvent } from 'react';
+import type { InventoryItem } from '../constants/inventory';
+import { STAGE_W, anchorOf, depthOf, toPercent, type RoomItemPosition } from '../roomGrid';
+
+/** 이 거리(px) 이상 움직여야 드래그로 판단 — 그 전에 손을 떼면 클릭(상호작용) */
+const DRAG_THRESHOLD = 6;
+
+export type ItemKeyAction = 'up' | 'down' | 'left' | 'right' | 'rotate' | 'store' | 'interact';
 
 interface IsometricItemProps {
-  id: string;
-  name: string;
-  src: string;
-  xPos: number;
-  yPos: number;
-  baseZIndex?: number;
-  sizeClass?: string;
-  isLightSource?: boolean; // 조명 여부
-  isNight?: boolean;       // 현재 밤인지 여부
-  onPositionChange: (id: string, newX: number, newY: number) => void;
-  onInteract?: (id: string) => void;
+  item: InventoryItem;
+  pos: RoomItemPosition;
+  isNight: boolean;
+  isSelected: boolean;
+  isDragging: boolean;
+  /** 드래그 중 현재 위치에 놓을 수 없음 (빨간 표시) */
+  isInvalid: boolean;
+  onSelect: (id: string) => void;
+  onInteract: (id: string) => void;
+  onDragStart: (id: string, clientX: number, clientY: number) => void;
+  onDragMove: (id: string, clientX: number, clientY: number) => void;
+  onDragEnd: (id: string) => void;
+  onKeyAction: (id: string, action: ItemKeyAction) => void;
 }
 
-export default function IsometricItem({ 
-  id, name, src, xPos, yPos, baseZIndex, 
-  sizeClass = 'w-32', isLightSource, isNight, onPositionChange, onInteract
-}: IsometricItemProps) {
-  const isDragging = useRef(false);
-  const controls = useAnimation();
-  const calculatedZIndex = baseZIndex !== undefined ? baseZIndex : Math.floor(yPos * 100);
+const KEY_ACTIONS: Record<string, ItemKeyAction> = {
+  ArrowUp: 'up',
+  ArrowDown: 'down',
+  ArrowLeft: 'left',
+  ArrowRight: 'right',
+  r: 'rotate',
+  R: 'rotate',
+  Delete: 'store',
+  Backspace: 'store',
+  Enter: 'interact',
+  ' ': 'interact',
+};
 
-  const clampToIsometricFloor = (targetX: number, targetY: number, oldX: number, oldY: number) => {
-    const centerX = 50; 
-    const centerY = 70;
-    const widthRatio = 40;
-    const heightRatio = 20;
-    
-    if ((Math.abs(targetX - centerX) / widthRatio) + (Math.abs(targetY - centerY) / heightRatio) <= 1) {
-      return { x: targetX, y: targetY };
-    }
-    return { x: oldX, y: oldY }; 
+export default function IsometricItem({
+  item, pos, isNight, isSelected, isDragging, isInvalid,
+  onSelect, onInteract, onDragStart, onDragMove, onDragEnd, onKeyAction,
+}: IsometricItemProps) {
+  const pointer = useRef<{ id: number; x: number; y: number; dragging: boolean } | null>(null);
+
+  const anchor = toPercent(anchorOf(item, pos));
+  const isRug = item.layer === 'rug';
+
+  const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    pointer.current = { id: e.pointerId, x: e.clientX, y: e.clientY, dragging: false };
+    onSelect(item.id);
   };
 
-  // 밤일 때 빛나는 효과 조건부 적용
-  const glowClass = isNight && isLightSource 
-    ? 'drop-shadow-[0_0_25px_rgba(251,191,36,0.8)] brightness-125' 
-    : 'drop-shadow-[0_15px_15px_rgba(0,0,0,0.4)]';
+  const handlePointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    const p = pointer.current;
+    if (!p || p.id !== e.pointerId) return;
+    if (!p.dragging) {
+      if (Math.hypot(e.clientX - p.x, e.clientY - p.y) < DRAG_THRESHOLD) return;
+      p.dragging = true;
+      onDragStart(item.id, p.x, p.y);
+    }
+    onDragMove(item.id, e.clientX, e.clientY);
+  };
+
+  const finishPointer = (e: PointerEvent<HTMLDivElement>, cancelled: boolean) => {
+    const p = pointer.current;
+    if (!p || p.id !== e.pointerId) return;
+    e.stopPropagation();
+    pointer.current = null;
+    if (p.dragging) onDragEnd(item.id);
+    else if (!cancelled) onInteract(item.id);
+  };
+
+  const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const action = KEY_ACTIONS[e.key];
+    if (!action) return;
+    e.preventDefault();
+    e.stopPropagation();
+    onKeyAction(item.id, action);
+  };
+
+  const shadow = isNight && item.isLightSource
+    ? 'drop-shadow-[0_0_25px_rgba(251,191,36,0.8)] brightness-125'
+    : isRug
+      ? ''
+      : 'drop-shadow-[0_12px_10px_rgba(0,0,0,0.35)]';
 
   return (
-    <motion.div
-      drag 
-      dragElastic={0.05}
-      dragMomentum={false}
-      animate={controls}
-      onDragStart={() => {
-        isDragging.current = true;
-      }}
-      onClick={() => {
-        if (!isDragging.current && onInteract) {
-          onInteract(id);
-        }
-      }}
-      onDragEnd={(event, info) => {
-        setTimeout(() => {
-          isDragging.current = false;
-        }, 50);
-        const SENSITIVITY = 0.6; // 취향에 따라 0.2 ~ 0.5 사이로 조절해 보세요.
-        const percentX = (info.offset.x / window.innerWidth) * 100 * SENSITIVITY;
-        const percentY = (info.offset.y / window.innerHeight) * 100 * SENSITIVITY;
-        const rawNewX = xPos + percentX;
-        const rawNewY = yPos + percentY;
-
-        const { x: finalX, y: finalY } = clampToIsometricFloor(rawNewX, rawNewY, xPos, yPos);
-
-        onPositionChange(id, finalX, finalY);
-        controls.set({ x: 0, y: 0 });
-      }}
-      // 드래그 중일 때 붕 떠오르는 애니메이션
-      whileDrag={{ scale: 1.1, zIndex: 100, cursor: 'grabbing' }}
-      className="absolute group pointer-events-none"
+    <div
+      role="button"
+      tabIndex={0}
+      aria-label={`${item.name} — 끌어서 옮기기, 방향키 이동, R 회전, Delete 보관`}
+      aria-pressed={isSelected}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={(e) => finishPointer(e, false)}
+      onPointerCancel={(e) => finishPointer(e, true)}
+      onKeyDown={handleKeyDown}
+      onFocus={() => onSelect(item.id)}
+      className="group absolute touch-none select-none outline-none cursor-grab active:cursor-grabbing"
       style={{
-        left: `${xPos}%`,
-        top: `${yPos}%`,
-        zIndex: calculatedZIndex,
+        left: `${anchor.left}%`,
+        top: `${anchor.top}%`,
+        width: `${(item.width / STAGE_W) * 100}%`,
+        zIndex: isDragging ? 450 : depthOf(item, pos),
+        transform: `translate(-50%, ${isRug ? '-50%' : '-100%'})`,
       }}
     >
-      <div className="relative pointer-events-auto cursor-grab active:cursor-grabbing" style={{ transform: 'translate(-50%, -100%)' }}>
+      <div
+        className={`transition-transform duration-150 ${isDragging ? 'scale-105 -translate-y-1' : ''} ${
+          isSelected && !isDragging ? 'group-focus-visible:scale-105' : ''
+        }`}
+      >
         <img
-          src={src}
-          alt={name}
-          className={`${sizeClass} object-contain transition-all duration-300 ${glowClass}`}
+          src={item.src}
+          alt=""
           draggable={false}
+          className={`w-full h-auto pointer-events-none transition-[filter,opacity] duration-300 ${shadow} ${
+            pos.flip ? '-scale-x-100' : ''
+          } ${isInvalid ? 'opacity-60 [filter:drop-shadow(0_0_10px_rgba(239,68,68,0.9))_saturate(0.6)]' : ''} ${
+            isSelected && !isDragging && !isInvalid ? 'brightness-110' : ''
+          }`}
           onError={(e) => { e.currentTarget.style.display = 'none'; }}
         />
-        <div className="absolute -top-8 left-1/2 -translate-x-1/2 opacity-0 group-hover:opacity-100 transition-opacity bg-black/70 text-white text-xs font-bold px-2 py-1 rounded-md whitespace-nowrap pointer-events-none backdrop-blur-sm border border-white/20">
-          {name}
-        </div>
       </div>
-    </motion.div>
+      <span className="absolute -top-7 left-1/2 -translate-x-1/2 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity bg-black/70 text-white text-xs font-bold px-2 py-1 rounded-md whitespace-nowrap pointer-events-none backdrop-blur-sm border border-white/20">
+        {item.name}
+      </span>
+    </div>
   );
 }

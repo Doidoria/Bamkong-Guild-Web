@@ -4,14 +4,15 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Shield, ShieldAlert, Unlock, LayoutGrid, Trash2, RotateCcw, X, Coins, Gamepad2, Dices } from 'lucide-react';
-import { INVENTORY_ITEMS } from '../constants/inventory';
+import { INVENTORY_ITEMS, findInventoryItem } from '../constants/inventory';
+import { findFreeSpot, type RoomItemPosition } from '../roomGrid';
 
 interface AdminRoomPanelProps {
   ownedItems: string[];
   setOwnedItems: React.Dispatch<React.SetStateAction<string[]>>;
-  placedItems: any[];
-  setPlacedItems: React.Dispatch<React.SetStateAction<any[]>>;
-  onSave: (newOwned: string[], newPlaced: any[]) => void;
+  placedItems: RoomItemPosition[];
+  setPlacedItems: React.Dispatch<React.SetStateAction<RoomItemPosition[]>>;
+  onSave: (newOwned: string[], newPlaced: RoomItemPosition[]) => void | Promise<void>;
   onUnlockAllSkins?: () => void;
   onResetSkins?: () => void;
   onGivePoints?: () => void;
@@ -38,17 +39,15 @@ export default function AdminRoomPanel({
   // 2. 보유한 가구 일괄 배치
   const handlePlaceAll = () => {
     if (!confirm('[관리자 권한] 보유한 모든 가구를 방에 배치하시겠습니까?')) return;
-    const newPlaced = ownedItems.map((itemId, index) => {
-      const defaultData = INVENTORY_ITEMS.find(i => i.id === itemId);
-      // 겹치지 않게 좌표를 약간씩 띄워서 그리드 형태로 자동 배치
-      const xOffset = 20 + (index % 5) * 15;
-      const yOffset = 40 + Math.floor(index / 5) * 15;
-      return { 
-        id: itemId, 
-        xPos: defaultData?.xPos ? defaultData.xPos : xOffset, 
-        yPos: defaultData?.yPos ? defaultData.yPos : yOffset 
-      };
-    });
+    // 이미 놓인 가구는 그대로 두고, 나머지는 기본 위치 근처의 빈칸에 차례로 배치
+    const newPlaced: RoomItemPosition[] = [...placedItems];
+    for (const itemId of ownedItems) {
+      if (newPlaced.some((p) => p.id === itemId)) continue;
+      const item = findInventoryItem(itemId);
+      if (!item) continue;
+      const spot = findFreeSpot(itemId, { gx: item.defaultCell[0], gy: item.defaultCell[1] }, newPlaced);
+      if (spot) newPlaced.push(spot);
+    }
     setPlacedItems(newPlaced);
     onSave(ownedItems, newPlaced);
   };
