@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Trophy, Medal, RefreshCcw } from 'lucide-react';
 import { getLeaderboard, type Ranker } from '../growthActions';
+import { PANEL } from './GameShell';
 
 interface LeaderboardProps {
   /** 내 Discord ID (내 순위 강조용) */
@@ -13,9 +14,9 @@ interface LeaderboardProps {
 const REFRESH_COOLDOWN_MS = 10_000;
 
 const RANK_STYLE = [
-  'bg-amber-100/80 border-amber-300 text-amber-900 shadow-md',
-  'bg-stone-100/80 border-stone-300 text-stone-800 shadow-sm',
-  'bg-orange-50/80 border-orange-200 text-orange-900 shadow-sm',
+  'bg-gradient-to-r from-amber-100 to-amber-50 border-amber-300 text-amber-950',
+  'bg-gradient-to-r from-stone-100 to-white border-stone-300 text-stone-800',
+  'bg-gradient-to-r from-orange-100/80 to-orange-50/60 border-orange-200 text-orange-950',
 ];
 
 function RankBadge({ index }: { index: number }) {
@@ -62,18 +63,23 @@ export default function Leaderboard({ myId }: LeaderboardProps) {
   return (
     <section
       aria-label="명예의 전당"
-      className="w-full bg-white/90 backdrop-blur-md border border-amber-200/60 rounded-[2rem] p-5 sm:p-6 shadow-lg flex flex-col h-[440px] sm:h-[520px] lg:h-auto lg:flex-1 lg:min-h-[300px] lg:max-h-[600px]"
+      className={`${PANEL} w-full p-4 sm:p-5 flex flex-col h-[420px] sm:h-[480px] lg:h-auto lg:flex-1 lg:min-h-[280px]`}
     >
-      <div className="flex justify-between items-center mb-4 sm:mb-6 px-2">
-        <h3 className="text-xl font-black text-stone-800 flex items-center gap-2">🏆 명예의 전당</h3>
+      <div className="flex justify-between items-center mb-3 sm:mb-4 pb-3 border-b border-dashed border-[#e8d5b5]">
+        <h2 className="text-lg sm:text-xl font-black text-[#3d2a17] flex items-center gap-2">
+          <span className="grid place-items-center w-8 h-8 rounded-full bg-gradient-to-b from-amber-300 to-amber-500 shadow-[0_2px_0_#b45309]">
+            <Trophy className="w-4 h-4 text-white fill-white/40" aria-hidden />
+          </span>
+          명예의 전당
+        </h2>
         <div className="flex items-center gap-2">
           {myRank >= 0 && (
-            <span className="text-xs font-black text-amber-700 bg-amber-100 px-2 py-1 rounded-full">내 순위 {myRank + 1}위</span>
+            <span className="text-xs font-black text-amber-800 bg-amber-100 border border-amber-200 px-2.5 py-1 rounded-full">내 순위 {myRank + 1}위</span>
           )}
           <button
             onClick={() => void fetchRanking()}
             disabled={isLoading}
-            className="p-2 text-stone-400 hover:text-amber-600 hover:bg-amber-50 rounded-full transition-all disabled:opacity-50"
+            className="p-2 text-[#a8865c] hover:text-amber-700 hover:bg-amber-100/70 rounded-full transition-colors disabled:opacity-50"
             title="새로고침"
             aria-label="랭킹 새로고침"
           >
@@ -82,29 +88,29 @@ export default function Leaderboard({ myId }: LeaderboardProps) {
         </div>
       </div>
 
-      <div className="score-scroll flex-1 min-h-0 overflow-y-auto p-1 pr-2 flex flex-col gap-3">
+      <div className="score-scroll flex-1 min-h-0 overflow-y-auto p-1 pr-2 -mr-1 flex flex-col">
         {isLoading && rankers.length === 0 ? (
-          <div className="flex-1 flex items-center justify-center text-stone-400 font-bold animate-pulse">
+          <div className="flex-1 flex items-center justify-center text-[#a8865c] font-bold animate-pulse">
             랭킹을 불러오는 중...
           </div>
         ) : hasError && rankers.length === 0 ? (
-          <div className="flex-1 flex items-center justify-center text-stone-400 font-medium">
+          <div className="flex-1 flex items-center justify-center text-[#a8865c] font-medium">
             랭킹을 불러오지 못했어요.
           </div>
         ) : rankers.length === 0 ? (
-          <div className="flex-1 flex items-center justify-center text-stone-400 font-medium">
+          <div className="flex-1 flex items-center justify-center text-[#a8865c] font-medium">
             아직 랭킹 데이터가 없습니다.
           </div>
         ) : (
-          <ol className="flex flex-col gap-3">
+          <ol className="flex flex-col gap-2">
             {rankers.map((ranker, idx) => {
               const isMe = ranker.id === myId;
               return (
                 <li
                   key={ranker.id}
-                  className={`flex items-center justify-between gap-3 p-3 rounded-xl border transition-colors ${
-                    RANK_STYLE[idx] ?? 'bg-white border-stone-100 text-stone-600 hover:bg-stone-50'
-                  } ${isMe ? 'ring-2 ring-amber-400 ring-offset-1' : ''}`}
+                  className={`flex items-center justify-between gap-3 px-3 py-2.5 rounded-2xl border transition-colors ${
+                    RANK_STYLE[idx] ?? 'bg-white/70 border-[#efe2c9] text-[#5c3a16] hover:bg-white'
+                  } ${isMe ? 'ring-2 ring-amber-400 ring-offset-1 ring-offset-[#fffaf1]' : ''}`}
                 >
                   <div className="flex items-center gap-3 sm:gap-4 min-w-0">
                     <div className="flex items-center justify-center w-8 shrink-0">

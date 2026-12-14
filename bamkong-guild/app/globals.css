@@ -114,6 +114,12 @@ body {
   to { opacity: 1; }
 }
 
+/* 버튼 위를 지나가는 좁은 반짝임 띠 (부모 너비 기준 왼쪽 밖 → 오른쪽 밖) */
+@keyframes shimmer-band {
+  0% { transform: translateX(0); }
+  60%, 100% { transform: translateX(400%); }
+}
+
 @keyframes shimmer {
   from { transform: translateX(-100%) translateZ(0); }
   to { transform: translateX(100%) translateZ(0); }

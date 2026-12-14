@@ -4,14 +4,17 @@ import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import confetti from 'canvas-confetti';
 import { toast } from 'sonner';
+import { motion, AnimatePresence, type TargetAndTransition } from 'framer-motion';
 import {
-  ArrowLeft, Droplet, Sun, Heart, Sparkles, Zap, Gamepad2, Gift, Home, RefreshCcw,
+  Droplet, Sun, Heart, Sparkles, Gamepad2, Gift, Home, RefreshCcw, Timer, ChevronRight,
   type LucideIcon,
 } from 'lucide-react';
 import { useBamkongGrowth } from './hooks/useBamkongGrowth';
 import Leaderboard from './components/Leaderboard';
 import RewardModal from './components/RewardModal';
 import EvolutionModal from './components/EvolutionModal';
+import GameShell, { PANEL, PILL } from './components/GameShell';
+import ApGauge from './components/ApGauge';
 import { EVOLUTION_LEVEL, GROWTH_ACTIONS, MAX_LEVEL, type GrowthActionId } from './growthConfig';
 
 type ActionType = GrowthActionId | 'none';
@@ -21,23 +24,33 @@ const ACTION_BUTTONS: readonly {
   id: GrowthActionId;
   label: string;
   Icon: LucideIcon;
-  active: string;
-  badge: string;
+  /** 버튼 앞면 + 아래쪽 두께(3D) 색 */
+  face: string;
 }[] = [
-  { id: 'water', label: '물 주기', Icon: Droplet, active: 'bg-blue-50/80 hover:bg-blue-100 text-blue-600 border-blue-200', badge: 'border-blue-100' },
-  { id: 'sun', label: '햇빛 쬐기', Icon: Sun, active: 'bg-orange-50/80 hover:bg-orange-100 text-orange-600 border-orange-200', badge: 'border-orange-100' },
-  { id: 'fertilizer', label: '영양제', Icon: Heart, active: 'bg-pink-50/80 hover:bg-pink-100 text-pink-600 border-pink-200', badge: 'border-pink-100' },
+  { id: 'water', label: '물 주기', Icon: Droplet, face: 'from-sky-400 to-sky-500 border-sky-700/70 shadow-sky-900/20' },
+  { id: 'sun', label: '햇빛 쬐기', Icon: Sun, face: 'from-amber-400 to-orange-400 border-orange-700/70 shadow-orange-900/20' },
+  { id: 'fertilizer', label: '영양제', Icon: Heart, face: 'from-rose-400 to-pink-500 border-rose-700/70 shadow-rose-900/20' },
 ];
 
-const CHARACTER_ANIMATION: Record<ActionType, string> = {
-  water: 'scale-90 translate-y-2',
-  sun: 'scale-110 -translate-y-4 rotate-3',
-  fertilizer: 'scale-125 -translate-y-8',
-  none: 'scale-100 translate-y-0 animate-bounce-slow',
+/** 행동별 캐릭터 반응 (Framer Motion) */
+const CHARACTER_REACTION: Record<ActionType, TargetAndTransition> = {
+  water: { scale: 0.92, y: 8, rotate: 0 },
+  sun: { scale: 1.08, y: -14, rotate: 3 },
+  fertilizer: { scale: 1.16, y: -22, rotate: -2 },
+  none: { scale: 1, y: 0, rotate: 0 },
 };
 
 const ACTION_EFFECT_MS = 1500;
+const FLOAT_TEXT_MS = 900;
 const BOX_LEVEL_START = 110; // 서버 gainExp의 랜덤 박스 지급 기준과 동일
+const STAGE_COUNT = 10;
+
+/** 화면 등장 순서 (위에서부터 살짝 늦게) */
+const enter = (i: number) => ({
+  initial: { opacity: 0, y: 16 },
+  animate: { opacity: 1, y: 0 },
+  transition: { duration: 0.45, delay: 0.05 + i * 0.07, ease: [0.22, 1, 0.36, 1] as const },
+});
 
 function formatTime(totalSeconds: number) {
   const m = Math.floor(totalSeconds / 60).toString().padStart(2, '0');
@@ -46,8 +59,8 @@ function formatTime(totalSeconds: number) {
 }
 
 /** 1~99레벨: 10레벨마다 외형 변경 (level-1 ~ level-10) */
-function characterSrc(level: number) {
-  return `/images/characters/level-${Math.min(Math.floor(level / 10) + 1, 10)}.png`;
+function stageOf(level: number) {
+  return Math.min(Math.floor(level / 10) + 1, STAGE_COUNT);
 }
 
 export default function GamePage() {
@@ -61,11 +74,13 @@ export default function GamePage() {
   const [displayLevel, setDisplayLevel] = useState(level);
   const [isRewardModalOpen, setIsRewardModalOpen] = useState(false);
   const [isEvolutionModalOpen, setIsEvolutionModalOpen] = useState(false);
+  const [floatTexts, setFloatTexts] = useState<{ id: number; text: string }[]>([]);
 
   const prevLevelRef = useRef(level);
   const isInitialLoad = useRef(true);
   const actionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const evolveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const floatIdRef = useRef(0);
 
   // 언마운트 시 남은 타이머 정리
   useEffect(() => () => {
@@ -92,10 +107,11 @@ export default function GamePage() {
         evolveTimerRef.current = setTimeout(() => {
           setShowEvolutionEffect(false);
           setDisplayLevel(level);
+          confetti({ particleCount: 180, spread: 90, origin: { y: 0.55 }, colors: ['#f59e0b', '#fbbf24', '#d97706', '#fde68a'] });
         }, ACTION_EFFECT_MS);
       } else {
         setDisplayLevel(level);
-        confetti({ particleCount: 150, spread: 80, origin: { y: 0.5 }, colors: ['#f59e0b', '#fbbf24', '#d97706'] });
+        confetti({ particleCount: 120, spread: 75, origin: { y: 0.55 }, colors: ['#f59e0b', '#fbbf24', '#d97706'] });
       }
 
       if (level >= BOX_LEVEL_START && level % 10 === 0) {
@@ -115,231 +131,370 @@ export default function GamePage() {
     if (actionTimerRef.current) clearTimeout(actionTimerRef.current);
     setActionType(type);
     actionTimerRef.current = setTimeout(() => setActionType('none'), ACTION_EFFECT_MS);
+
+    const id = ++floatIdRef.current;
+    setFloatTexts((prev) => [...prev.slice(-3), { id, text: `+${GROWTH_ACTIONS[type].exp} EXP` }]);
+    setTimeout(() => setFloatTexts((prev) => prev.filter((t) => t.id !== id)), FLOAT_TEXT_MS);
   };
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-[#faf8f5] flex items-center justify-center font-sans">
-        <div className="text-lg sm:text-xl font-bold text-amber-700 animate-pulse">밤콩이 온실 입장 중... 🌰</div>
-      </div>
+      <GameShell backHref="/" backLabel="메인으로">
+        <div className="flex-1 grid place-items-center">
+          <div className={`${PANEL} px-8 py-6 flex items-center gap-3`}>
+            <motion.span
+              className="text-3xl"
+              animate={{ y: [0, -8, 0] }}
+              transition={{ duration: 0.9, repeat: Infinity, ease: 'easeInOut' }}
+              aria-hidden
+            >
+              🌰
+            </motion.span>
+            <p className="font-black text-[#8a5a24]">밤콩이 온실 입장 중...</p>
+          </div>
+        </div>
+      </GameShell>
     );
   }
 
   // 로드 실패: 기본값(Lv.1)을 진짜 데이터처럼 보여주지 않고 재시도 안내
   if (loadError || !user) {
     return (
-      <div className="min-h-screen bg-[#faf8f5] flex flex-col items-center justify-center gap-4 font-sans px-6 text-center">
-        <p className="text-lg sm:text-xl font-bold text-stone-700">게임 데이터를 불러오지 못했어요 😢</p>
-        <p className="text-sm text-stone-500 break-keep">잠시 후 다시 시도해 주세요. 계속 안 되면 다시 로그인해 주세요.</p>
-        <div className="flex gap-2">
-          <button
-            onClick={reload}
-            className="flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-amber-500 hover:bg-amber-600 text-white font-bold shadow-sm transition-colors"
-          >
-            <RefreshCcw className="w-4 h-4" /> 다시 시도
-          </button>
-          <Link href="/" className="px-5 py-2.5 rounded-full bg-white border border-stone-200 text-stone-600 font-bold shadow-sm hover:bg-stone-50 transition-colors">
-            메인으로
-          </Link>
+      <GameShell backHref="/" backLabel="메인으로">
+        <div className="flex-1 grid place-items-center px-6">
+          <div className={`${PANEL} px-8 py-8 flex flex-col items-center gap-4 text-center max-w-sm`}>
+            <span className="text-4xl" aria-hidden>🥀</span>
+            <p className="text-lg font-black">게임 데이터를 불러오지 못했어요</p>
+            <p className="text-sm text-[#8a6a45] break-keep">잠시 후 다시 시도해 주세요. 계속 안 되면 다시 로그인해 주세요.</p>
+            <button
+              onClick={reload}
+              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-amber-500 hover:bg-amber-600 text-white font-black border-b-4 border-amber-700 active:border-b-0 active:translate-y-1 transition-all"
+            >
+              <RefreshCcw className="w-4 h-4" /> 다시 시도
+            </button>
+          </div>
         </div>
-      </div>
+      </GameShell>
     );
   }
 
   const isMaxLevel = level >= MAX_LEVEL;
   const needsEvolution = level >= EVOLUTION_LEVEL && !isEvolved;
-  const expPercent = Math.min(100, (exp / maxExp) * 100);
+  const expPercent = isMaxLevel ? 100 : Math.min(100, (exp / maxExp) * 100);
+  const stage = stageOf(displayLevel);
+  const characterSrc = isEvolved && evolutionId
+    ? `/images/evolutions/final-${evolutionId}.png`
+    : `/images/characters/level-${stage}.png`;
 
   return (
-    <div className="min-h-screen lg:h-screen lg:overflow-hidden flex flex-col font-sans selection:bg-amber-200 overflow-x-hidden relative text-stone-800">
-      <div className="fixed inset-0 -z-20 bg-[url('/images/bg-mobile.jpg')] md:bg-[url('/images/bg-main.jpg')] bg-cover bg-top opacity-90" />
-
-      <header className="absolute top-0 w-full z-50 p-4 sm:p-6 flex justify-between items-center">
-        <Link href="/" className="group flex items-center gap-1.5 sm:gap-2 text-stone-600 hover:text-amber-800 font-bold bg-white/80 backdrop-blur-md px-4 sm:px-5 py-2 sm:py-2.5 rounded-full border border-stone-200 shadow-sm transition-all text-sm sm:text-base">
-          <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
-          <span className="hidden sm:inline">메인으로</span>
-          <span className="sm:hidden">뒤로</span>
-        </Link>
-        <div className="flex items-center gap-1.5 sm:gap-2 bg-white/80 backdrop-blur-md pl-1.5 sm:pl-2 pr-3 sm:pr-4 py-1.5 rounded-full border border-stone-200 shadow-sm max-w-[160px] sm:max-w-none">
+    <GameShell
+      backHref="/"
+      backLabel="메인으로"
+      fitScreen
+      headerRight={
+        <div className={`${PILL} pl-1.5 max-w-[60vw] sm:max-w-none`}>
           {user.image ? (
-            <img src={user.image} alt="" width={28} height={28} className="w-6 h-6 sm:w-7 sm:h-7 rounded-full border border-stone-200 object-cover bg-stone-100 shrink-0" />
+            <img src={user.image} alt="" width={32} height={32} className="w-7 h-7 sm:w-8 sm:h-8 rounded-full border-2 border-white shadow-sm object-cover bg-stone-100 shrink-0" />
           ) : (
-            <span className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-amber-100 flex items-center justify-center text-xs shrink-0">🌰</span>
+            <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-amber-100 grid place-items-center text-sm shrink-0" aria-hidden>🌰</span>
           )}
-          <span className="text-[13px] sm:text-[15px] font-bold text-stone-700 truncate">
-            {user.guildNickname || user.name}님
-          </span>
+          <span className="truncate">{user.guildNickname || user.name}님</span>
         </div>
-      </header>
+      }
+    >
+      <main className="flex-1 w-full max-w-6xl mx-auto grid lg:grid-cols-[minmax(0,1fr)_380px] gap-5 sm:gap-6 lg:gap-8 px-4 sm:px-6 pt-5 sm:pt-6 pb-8 lg:min-h-0">
+        {/* ===== 왼쪽: 내 밤콩이 ===== */}
+        <div className="flex flex-col items-center gap-4 sm:gap-5 lg:min-h-0 lg:justify-center">
 
-      <main className="flex-1 w-full max-w-6xl mx-auto flex flex-col lg:flex-row items-center justify-center gap-6 sm:gap-10 px-4 sm:px-6 pt-24 pb-8 z-10 lg:min-h-0">
-        <div className="w-full flex flex-col items-center flex-1 relative z-10">
-
-          {/* 상태창 */}
-          <div className="w-full max-w-xl bg-white/90 backdrop-blur-lg border border-amber-200/50 p-5 sm:p-7 rounded-[2rem] sm:rounded-[2.5rem] shadow-xl mb-8 sm:mb-10 flex flex-col gap-4 sm:gap-5 transform-gpu relative overflow-hidden">
-            <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-amber-300 to-orange-400" />
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-3 sm:gap-0">
-              <div>
-                <span className="text-amber-600 font-black text-xl sm:text-2xl md:text-3xl drop-shadow-sm tracking-tight">
-                  {isMaxLevel ? `MAX Lv. ${MAX_LEVEL}` : `Lv. ${level}`}
-                </span>
-                <h2 className="text-stone-700 font-bold text-sm sm:text-lg mt-1">무럭무럭 자라는 밤콩</h2>
-              </div>
-              <div className="flex flex-col items-start sm:items-end gap-1.5 w-full sm:w-auto">
-                <div className="flex items-center gap-1.5 bg-gradient-to-r from-amber-100 to-orange-100 px-3 sm:px-4 py-1.5 rounded-full border border-amber-300/50 shadow-sm w-full sm:w-auto justify-center">
-                  <Zap className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${ap > 0 ? 'text-amber-600 fill-amber-300 animate-pulse' : 'text-stone-400'}`} />
-                  <span className="text-xs sm:text-sm font-black text-amber-900">행동력 {ap}/{MAX_AP}</span>
-                </div>
-                {!isMaxLevel && (
-                  <div className="text-stone-500 font-black text-xs sm:text-sm drop-shadow-sm w-full sm:w-auto text-right tabular-nums">
-                    {exp} / {maxExp} EXP
+          {/* 상태 카드 */}
+          <motion.section {...enter(0)} aria-label="내 밤콩이 상태" className={`${PANEL} w-full max-w-xl p-4 sm:p-5`}>
+            <div className="flex items-center gap-4">
+              {/* 레벨 메달 */}
+              <div className="relative shrink-0 w-[4.5rem] h-[4.5rem] sm:w-20 sm:h-20 rounded-full bg-gradient-to-b from-amber-300 via-amber-400 to-orange-500 p-[3px] shadow-[0_4px_0_#b45309,0_10px_18px_-6px_rgba(180,83,9,0.6)]">
+                <div className="w-full h-full rounded-full bg-gradient-to-b from-[#fff6df] to-[#ffe7b3] grid place-items-center border border-amber-600/20 overflow-hidden">
+                  <div className="text-center leading-none">
+                    <span className="block text-[10px] sm:text-[11px] font-black text-amber-700/80 tracking-wider">
+                      {isMaxLevel ? 'MAX' : 'LV'}
+                    </span>
+                    <AnimatePresence mode="popLayout" initial={false}>
+                      <motion.span
+                        key={level}
+                        initial={{ y: 14, opacity: 0, scale: 0.7 }}
+                        animate={{ y: 0, opacity: 1, scale: 1 }}
+                        exit={{ y: -14, opacity: 0 }}
+                        transition={{ type: 'spring', stiffness: 420, damping: 22 }}
+                        className="block text-2xl sm:text-[1.7rem] font-black text-[#7c3d0c] tabular-nums"
+                      >
+                        {level}
+                      </motion.span>
+                    </AnimatePresence>
                   </div>
-                )}
-              </div>
-            </div>
-            {!isMaxLevel && (
-              <div
-                role="progressbar"
-                aria-label="경험치"
-                aria-valuemin={0}
-                aria-valuemax={maxExp}
-                aria-valuenow={exp}
-                className="w-full h-4 sm:h-6 bg-stone-200/50 rounded-full overflow-hidden shadow-inner border border-stone-300/30"
-              >
-                <div
-                  className="h-full bg-gradient-to-r from-amber-400 via-orange-400 to-amber-400 bg-[length:200%_auto] animate-gradient transition-[width] duration-500 ease-out"
-                  style={{ width: `${expPercent}%` }}
-                />
-              </div>
-            )}
-          </div>
-
-          {/* 캐릭터 */}
-          <div className="relative w-full max-w-[16rem] sm:max-w-sm aspect-square bg-white border border-amber-50 rounded-[2.5rem] sm:rounded-[3rem] shadow-xl flex flex-col items-center justify-center mb-8 sm:mb-10 overflow-hidden">
-            <div className={`absolute inset-0 bg-amber-100/50 transition-opacity duration-300 ${actionType !== 'none' ? 'opacity-100' : 'opacity-0'}`} />
-            <div className="absolute bottom-8 sm:bottom-12 w-2/3 h-4 sm:h-6 bg-black/5 rounded-[100%]" />
-
-            {showEvolutionEffect && (
-              <div className="absolute inset-0 z-40 flex items-center justify-center bg-white/50 backdrop-blur-[2px] animate-[fadeIn_0.2s_ease-out]">
-                <p className="text-3xl sm:text-4xl md:text-5xl font-black text-amber-600 drop-shadow-md animate-[bounce_0.5s_ease-in-out_infinite]">성장중...</p>
-              </div>
-            )}
-
-            {actionType === 'water' && (
-              <div className="absolute top-4 right-6 sm:right-8 z-30 flex flex-col items-center animate-[fadeIn_0.2s_ease-out]">
-                <img src="/images/water-can.png" alt="" className="w-14 h-14 sm:w-16 sm:h-16 md:w-20 md:h-20 object-contain drop-shadow-lg -rotate-48 scale-x-[-1] mb-1" />
-                <div className="flex gap-1 text-blue-400 text-xs sm:text-sm md:text-base">
-                  <span className="animate-[ping_0.8s_ease-in-out_infinite]">💧</span>
-                  <span className="animate-[ping_0.8s_ease-in-out_infinite_100ms]">💧</span>
                 </div>
               </div>
-            )}
-            {actionType === 'sun' && (
-              <div className="absolute top-4 sm:top-6 left-1/2 -translate-x-1/2 z-30">
-                <span className="text-5xl sm:text-6xl md:text-7xl drop-shadow-[0_0_40px_rgba(251,191,36,0.8)] inline-block animate-[spin_4s_linear_infinite]">☀️</span>
+
+              <div className="flex-1 min-w-0">
+                <div className="flex items-baseline justify-between gap-2 mb-2">
+                  <h1 className="font-black text-base sm:text-lg truncate">
+                    {isEvolved ? '최종 진화한 밤콩' : '무럭무럭 자라는 밤콩'}
+                  </h1>
+                  <span className="text-[11px] sm:text-xs font-bold text-[#a8865c] tabular-nums shrink-0">
+                    {isMaxLevel ? '최고 레벨 달성!' : `${exp} / ${maxExp} EXP`}
+                  </span>
+                </div>
+                <div
+                  role="progressbar"
+                  aria-label="경험치"
+                  aria-valuemin={0}
+                  aria-valuemax={maxExp}
+                  aria-valuenow={isMaxLevel ? maxExp : exp}
+                  className="relative h-4 sm:h-5 rounded-full bg-[#efe0c4] shadow-[inset_0_2px_3px_rgba(92,58,22,0.18)] overflow-hidden"
+                >
+                  <motion.div
+                    key={level}
+                    initial={{ width: 0 }}
+                    animate={{ width: `${expPercent}%` }}
+                    transition={{ type: 'spring', stiffness: 110, damping: 20 }}
+                    className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-amber-400 via-orange-400 to-amber-400 bg-[length:200%_auto] animate-gradient"
+                  >
+                    <span className="absolute inset-x-1 top-[2px] h-[35%] rounded-full bg-white/45" aria-hidden />
+                  </motion.div>
+                </div>
               </div>
-            )}
-            {actionType === 'fertilizer' && (
-              <div className="absolute top-6 sm:top-8 left-1/2 -translate-x-1/2 z-30 animate-[fadeIn_0.2s_ease-out]">
-                <img src="/images/fertilizer.png" alt="" className="w-14 h-14 sm:w-16 sm:h-16 md:w-20 md:h-20 object-contain drop-shadow-lg" />
-              </div>
-            )}
-            <div className={`relative w-32 h-32 sm:w-40 sm:h-40 md:w-56 md:h-56 z-10 transition-transform duration-300 transform-gpu ${CHARACTER_ANIMATION[actionType]}`}>
-              <img
-                key={isEvolved && evolutionId ? `evo-${evolutionId}` : characterSrc(displayLevel)}
-                src={isEvolved && evolutionId ? `/images/evolutions/final-${evolutionId}.png` : characterSrc(displayLevel)}
-                alt={isEvolved ? '밤콩 최종 진화체' : '밤콩 캐릭터'}
-                className="w-full h-full object-contain drop-shadow-lg animate-fade-in"
-              />
             </div>
-          </div>
+
+            <div className="mt-4 pt-3 border-t border-dashed border-[#e8d5b5] flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+              <ApGauge ap={ap} max={MAX_AP} />
+              {ap < MAX_AP && !isMaxLevel ? (
+                <span className="inline-flex items-center gap-1 text-xs sm:text-[13px] font-bold text-[#8a6a45]">
+                  <Timer className="w-3.5 h-3.5" aria-hidden />
+                  다음 충전 <span className="font-black text-amber-700 tabular-nums">{formatTime(timeUntilNextAp)}</span>
+                </span>
+              ) : (
+                <span className="text-xs sm:text-[13px] font-bold text-emerald-700">행동력 가득!</span>
+              )}
+            </div>
+          </motion.section>
+
+          {/* 캐릭터 무대 */}
+          <motion.section
+            {...enter(1)}
+            aria-label="밤콩이"
+            className={`${PANEL} w-full max-w-[17rem] sm:max-w-sm lg:max-w-[min(22rem,40vh)] aspect-square overflow-hidden`}
+          >
+            <div aria-hidden className="absolute inset-0 bg-[radial-gradient(circle_at_50%_42%,#fff7df_0%,#fdebc4_45%,#f3d9a8_100%)]" />
+            <div
+              aria-hidden
+              className={`absolute inset-0 bg-[radial-gradient(circle_at_50%_40%,rgba(255,214,120,0.55),transparent_60%)] transition-opacity duration-300 ${actionType !== 'none' ? 'opacity-100' : 'opacity-0'}`}
+            />
+            {/* 받침(이끼 언덕) */}
+            <div aria-hidden className="absolute bottom-[10%] left-1/2 -translate-x-1/2 w-[62%] h-[13%] rounded-[100%] bg-[radial-gradient(ellipse_at_center,rgba(110,140,60,0.55),rgba(110,140,60,0.15)_60%,transparent_72%)]" />
+
+            <span className="absolute top-3 left-3 z-20 px-2.5 py-1 rounded-full bg-white/80 border border-[#e8d5b5] text-[11px] font-black text-[#8a5a24]">
+              {isEvolved ? '최종 진화' : `성장 ${stage}/${STAGE_COUNT}단계`}
+            </span>
+
+            {/* +EXP 떠오르는 글자 */}
+            <div aria-hidden className="absolute inset-x-0 top-[34%] z-40 flex justify-center pointer-events-none">
+              <AnimatePresence>
+                {floatTexts.map((t) => (
+                  <motion.span
+                    key={t.id}
+                    initial={{ opacity: 0, y: 10, scale: 0.8 }}
+                    animate={{ opacity: 1, y: -28, scale: 1 }}
+                    exit={{ opacity: 0, y: -44 }}
+                    transition={{ duration: 0.6, ease: 'easeOut' }}
+                    className="absolute font-black text-lg sm:text-xl text-amber-600 [text-shadow:0_2px_0_#fff,0_0_8px_rgba(255,255,255,0.9)]"
+                  >
+                    {t.text}
+                  </motion.span>
+                ))}
+              </AnimatePresence>
+            </div>
+
+            <AnimatePresence>
+              {showEvolutionEffect && (
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  className="absolute inset-0 z-40 grid place-items-center bg-white/55 backdrop-blur-[2px]"
+                >
+                  <motion.p
+                    animate={{ scale: [1, 1.08, 1] }}
+                    transition={{ duration: 0.5, repeat: Infinity }}
+                    className="text-3xl sm:text-4xl font-black text-amber-600 [text-shadow:0_3px_0_#fff]"
+                  >
+                    성장중...
+                  </motion.p>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* 행동 이펙트 */}
+            <AnimatePresence>
+              {actionType === 'water' && (
+                <motion.div
+                  key="water"
+                  initial={{ opacity: 0, x: 10, y: -6 }}
+                  animate={{ opacity: 1, x: 0, y: 0 }}
+                  exit={{ opacity: 0 }}
+                  className="absolute top-[8%] right-[10%] z-30 flex flex-col items-center"
+                  aria-hidden
+                >
+                  <img src="/images/water-can.png" alt="" className="w-14 h-14 sm:w-16 sm:h-16 md:w-20 md:h-20 object-contain drop-shadow-lg -rotate-48 scale-x-[-1] mb-1" />
+                  <div className="flex gap-1 text-xs sm:text-sm">
+                    <span className="animate-[ping_0.8s_ease-in-out_infinite]">💧</span>
+                    <span className="animate-[ping_0.8s_ease-in-out_infinite_100ms]">💧</span>
+                  </div>
+                </motion.div>
+              )}
+              {actionType === 'sun' && (
+                <motion.div
+                  key="sun"
+                  initial={{ opacity: 0, y: -12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0 }}
+                  className="absolute top-[6%] left-1/2 -translate-x-1/2 z-30"
+                  aria-hidden
+                >
+                  <span className="text-5xl sm:text-6xl drop-shadow-[0_0_30px_rgba(251,191,36,0.9)] inline-block animate-[spin_4s_linear_infinite]">☀️</span>
+                </motion.div>
+              )}
+              {actionType === 'fertilizer' && (
+                <motion.div
+                  key="fertilizer"
+                  initial={{ opacity: 0, scale: 0.6 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0 }}
+                  className="absolute top-[8%] left-1/2 -translate-x-1/2 z-30"
+                  aria-hidden
+                >
+                  <img src="/images/fertilizer.png" alt="" className="w-14 h-14 sm:w-16 sm:h-16 md:w-20 md:h-20 object-contain drop-shadow-lg" />
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* 캐릭터: 바깥은 행동 반응(motion), 안쪽은 대기 둥실(CSS) */}
+            <div className="absolute inset-0 z-10 grid place-items-center pt-[6%]">
+              <motion.div
+                animate={CHARACTER_REACTION[actionType]}
+                transition={{ type: 'spring', stiffness: 260, damping: 14 }}
+                className="w-[74%] aspect-square"
+              >
+                <div className={actionType === 'none' ? 'w-full h-full animate-bounce-slow' : 'w-full h-full'}>
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.img
+                      key={characterSrc}
+                      src={characterSrc}
+                      alt={isEvolved ? '밤콩 최종 진화체' : `밤콩 캐릭터 ${stage}단계`}
+                      initial={{ opacity: 0, scale: 0.85 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 1.1 }}
+                      transition={{ duration: 0.35 }}
+                      className="w-full h-full object-contain drop-shadow-[0_10px_12px_rgba(92,58,22,0.3)]"
+                    />
+                  </AnimatePresence>
+                </div>
+              </motion.div>
+            </div>
+          </motion.section>
 
           {/* 성장 버튼 */}
-          {needsEvolution ? (
-            <div className="flex w-full max-w-xl justify-center">
-              <button onClick={() => setIsEvolutionModalOpen(true)} className="group relative w-full flex items-center justify-center gap-3 p-4 sm:p-5 rounded-[1.2rem] sm:rounded-[1.5rem] bg-gradient-to-r from-purple-500 via-fuchsia-500 to-pink-500 text-white shadow-[0_8px_0_0_#86198f,0_15px_20px_rgba(217,70,239,0.4)] hover:translate-y-1 active:translate-y-2 active:shadow-none transition-all duration-200 overflow-hidden">
-                <Sparkles className="w-6 h-6 sm:w-8 sm:h-8 animate-pulse" />
-                <span className="font-black text-lg sm:text-xl drop-shadow-md">밤콩이 최종 진화시키기</span>
-                <div className="absolute inset-0 bg-white/20 -translate-x-full group-hover:animate-[shimmer_1s_infinite]" />
-              </button>
-            </div>
-          ) : (
-            <div className="flex w-full max-w-xl justify-center gap-2 sm:gap-3 md:gap-5">
-              {ACTION_BUTTONS.map(({ id, label, Icon, active, badge }) => {
-                const { exp: gain, cost } = GROWTH_ACTIONS[id];
-                const disabled = ap < cost || isMaxLevel;
-                return (
-                  <button
-                    key={id}
-                    onClick={() => handleAction(id)}
-                    disabled={disabled}
-                    aria-label={`${label}: 행동력 ${cost} 사용, 경험치 ${gain} 획득`}
-                    className={`group relative flex-1 flex flex-col items-center justify-center gap-1 sm:gap-2 p-3 sm:p-4 md:p-5 rounded-[1.2rem] sm:rounded-[1.5rem] shadow-md border-2 transition-all overflow-hidden touch-manipulation select-none ${disabled ? 'bg-stone-100 border-stone-200 text-stone-400 cursor-not-allowed opacity-80' : `${active} backdrop-blur-sm hover:-translate-y-1`}`}
-                  >
-                    <div className={`absolute top-1.5 right-1.5 sm:top-2 sm:right-2 flex items-center gap-0.5 bg-white/90 px-1.5 sm:px-2 py-0.5 rounded-full border ${badge} text-[9px] sm:text-[11px] font-black shadow-sm`}>
-                      <Zap className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-amber-500 fill-amber-300" /> {cost}
-                    </div>
-                    <Icon className={`w-6 h-6 sm:w-8 sm:h-8 ${disabled ? '' : 'group-active:scale-75 transition-transform'}`} />
-                    <span className="font-black text-xs sm:text-sm tracking-tighter">{label} (+{gain})</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {/* AP 충전 타이머 */}
-          {ap < MAX_AP && !isMaxLevel && (
-            <p className="mt-5 sm:mt-6 text-stone-600 font-bold text-xs sm:text-sm bg-white/80 backdrop-blur-md px-4 sm:px-6 py-2 sm:py-2.5 rounded-full border border-amber-200 shadow-sm flex items-center justify-center gap-1.5 sm:gap-2 break-keep text-center w-fit mx-auto">
-              ⏳ 다음 행동력 1 충전까지
-              <span className="text-amber-600 bg-amber-100/50 px-1.5 sm:px-2 py-0.5 rounded-md tabular-nums">{formatTime(timeUntilNextAp)}</span>
-              남았어요!
-            </p>
-          )}
+          <motion.div {...enter(2)} className="w-full max-w-xl">
+            {needsEvolution ? (
+              <motion.button
+                whileHover={{ y: -2 }}
+                whileTap={{ y: 3 }}
+                onClick={() => setIsEvolutionModalOpen(true)}
+                className="group relative w-full flex items-center justify-center gap-3 py-4 sm:py-5 rounded-[1.4rem] bg-gradient-to-b from-fuchsia-400 to-purple-600 text-white border-b-[6px] border-purple-900/70 shadow-[0_14px_24px_-10px_rgba(126,34,206,0.6)] overflow-hidden"
+              >
+                <Sparkles className="w-6 h-6 sm:w-7 sm:h-7 animate-pulse" />
+                <span className="font-black text-lg sm:text-xl [text-shadow:0_2px_0_rgba(88,28,135,0.5)]">밤콩이 최종 진화시키기</span>
+                <span aria-hidden className="absolute inset-y-0 -left-1/3 w-1/3 bg-gradient-to-r from-transparent via-white/40 to-transparent animate-[shimmer-band_2.4s_ease-in-out_infinite]" />
+              </motion.button>
+            ) : (
+              <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
+                {ACTION_BUTTONS.map(({ id, label, Icon, face }) => {
+                  const { exp: gain, cost } = GROWTH_ACTIONS[id];
+                  const disabled = ap < cost || isMaxLevel;
+                  return (
+                    <motion.button
+                      key={id}
+                      whileHover={disabled ? undefined : { y: -3 }}
+                      whileTap={disabled ? undefined : { y: 4, scale: 0.98 }}
+                      onClick={() => handleAction(id)}
+                      disabled={disabled}
+                      aria-label={`${label}: 행동력 ${cost} 사용, 경험치 ${gain} 획득`}
+                      className={`relative flex flex-col items-center gap-1 sm:gap-1.5 pt-3 pb-2.5 sm:pt-4 sm:pb-3 rounded-[1.2rem] sm:rounded-[1.4rem] border-b-[5px] touch-manipulation select-none transition-[filter,opacity] ${
+                        disabled
+                          ? 'bg-[#e9dfcd] border-[#cbbb9f] text-[#a8957a] cursor-not-allowed'
+                          : `bg-gradient-to-b ${face} text-white shadow-lg hover:brightness-105`
+                      }`}
+                    >
+                      <span className={`grid place-items-center w-10 h-10 sm:w-12 sm:h-12 rounded-full ${disabled ? 'bg-white/40' : 'bg-white/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.5)]'}`}>
+                        <Icon className="w-5 h-5 sm:w-6 sm:h-6" aria-hidden />
+                      </span>
+                      <span className="font-black text-[13px] sm:text-[15px] leading-tight [text-shadow:0_1px_0_rgba(0,0,0,0.15)]">{label}</span>
+                      <span className="flex items-center gap-1.5 text-[10px] sm:text-[11px] font-black">
+                        <span className={`px-1.5 py-0.5 rounded-full ${disabled ? 'bg-white/50' : 'bg-black/15'}`}>⚡{cost}</span>
+                        <span className="opacity-90">+{gain} EXP</span>
+                      </span>
+                    </motion.button>
+                  );
+                })}
+              </div>
+            )}
+          </motion.div>
         </div>
 
-        <div className="w-full max-w-xl lg:w-[400px] flex flex-col gap-4 sm:gap-6 shrink-0 relative z-10 mt-4 lg:mt-0 lg:max-h-full lg:min-h-0">
-          <Leaderboard myId={user.id} />
-          <div className="flex w-full gap-3 sm:gap-4">
-            <Link
+        {/* ===== 오른쪽: 랭킹·메뉴 ===== */}
+        <div className="w-full max-w-xl mx-auto lg:max-w-none flex flex-col gap-4 sm:gap-5 lg:min-h-0">
+          <motion.div {...enter(3)} className="lg:flex-1 lg:min-h-0 flex flex-col">
+            <Leaderboard myId={user.id} />
+          </motion.div>
+
+          <motion.nav {...enter(4)} aria-label="게임 메뉴" className="grid grid-cols-2 gap-3 sm:gap-4">
+            <MenuLink
               href="/game/minigames"
-              className="group relative flex-1 flex flex-col items-center justify-center gap-1.5 sm:gap-2 p-3 sm:p-4 bg-gradient-to-r from-amber-500 to-orange-500 text-white rounded-[1.2rem] sm:rounded-[1.5rem] shadow-[0_6px_0_0_#92400e,0_10px_15px_rgba(245,158,11,0.3)] sm:shadow-[0_8px_0_0_#92400e,0_15px_20px_rgba(245,158,11,0.3)] hover:translate-y-1 active:translate-y-2 active:shadow-none transition-all duration-200 border border-orange-400/50"
-            >
-              <div className="absolute -top-3 sm:-top-4 left-1/2 -translate-x-1/2 w-max bg-white text-orange-600 px-2 sm:px-3 py-1 rounded-full text-[10px] sm:text-[11px] font-black shadow-md border border-orange-200 animate-bounce">
-                행동력이 부족하다면?
-              </div>
-              <Gamepad2 className="w-6 h-6 sm:w-7 sm:h-7 group-hover:rotate-12 transition-transform" />
-              <span className="font-black text-sm sm:text-base drop-shadow-sm leading-tight text-center break-keep">
-                {level < EVOLUTION_LEVEL ? '미니게임 하기' : '미니게임'}
-              </span>
-            </Link>
-
-            {/* 100레벨 이상 해금 */}
+              Icon={Gamepad2}
+              title="행동력 충전소"
+              hint="하루 1번 미니게임"
+              face="from-amber-400 to-orange-500 border-orange-700/70"
+              className={level >= EVOLUTION_LEVEL ? '' : 'col-span-2'}
+            />
             {level >= EVOLUTION_LEVEL && (
-              <Link
+              <MenuLink
                 href="/game/room"
-                className="group relative flex-1 flex flex-col items-center justify-center gap-1.5 sm:gap-2 p-3 sm:p-4 bg-gradient-to-r from-purple-500 to-pink-500 text-white rounded-[1.2rem] sm:rounded-[1.5rem] shadow-[0_6px_0_0_#86198f,0_10px_15px_rgba(217,70,239,0.3)] sm:shadow-[0_8px_0_0_#86198f,0_15px_20px_rgba(217,70,239,0.3)] hover:translate-y-1 active:translate-y-2 active:shadow-none transition-all duration-200 border border-pink-400/50 overflow-hidden"
-              >
-                <div className="absolute inset-0 bg-white/20 -translate-x-full group-hover:animate-[shimmer_1s_infinite]" />
-                <Home className="w-6 h-6 sm:w-7 sm:h-7 group-hover:-translate-y-1 transition-transform" />
-                <span className="font-black text-sm sm:text-base drop-shadow-sm leading-tight text-center break-keep">
-                  내 밤콩이 방
-                </span>
-              </Link>
+                Icon={Home}
+                title="내 밤콩이 방"
+                hint="꾸미기·상점"
+                face="from-violet-400 to-fuchsia-500 border-purple-800/70"
+              />
             )}
-          </div>
-
-          <button onClick={() => setIsRewardModalOpen(true)} className="group relative w-full flex items-center justify-center gap-2 sm:gap-3 p-3 sm:p-4 bg-gradient-to-r from-stone-700 to-stone-800 text-amber-400 rounded-[1.2rem] sm:rounded-[1.5rem] shadow-[0_6px_0_0_#44403c,0_10px_15px_rgba(0,0,0,0.2)] sm:shadow-[0_8px_0_0_#44403c,0_15px_20px_rgba(0,0,0,0.2)] hover:shadow-[0_4px_0_0_#44403c,0_5px_10px_rgba(0,0,0,0.2)] hover:translate-y-1 active:translate-y-2 active:shadow-none transition-all duration-200 border border-stone-600">
-            <Gift className="w-5 h-5 sm:w-7 sm:h-7 group-hover:-rotate-12 transition-transform" />
-            <span className="font-black text-base sm:text-lg drop-shadow-sm">
-              Lv.{level >= EVOLUTION_LEVEL ? MAX_LEVEL : EVOLUTION_LEVEL} 달성 보상 확인
-            </span>
-            {isMaxLevel && (
-              <span className="absolute -top-1.5 -right-1.5 sm:-top-2 sm:-right-2 flex h-4 w-4 sm:h-5 sm:w-5">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75" />
-                <span className="relative inline-flex rounded-full h-4 w-4 sm:h-5 sm:w-5 bg-red-500 border-2 border-white shadow-sm" />
+            <motion.button
+              whileHover={{ y: -2 }}
+              whileTap={{ y: 3 }}
+              onClick={() => setIsRewardModalOpen(true)}
+              className="col-span-2 relative flex items-center gap-3 px-4 py-3.5 rounded-[1.3rem] bg-gradient-to-b from-[#6b4423] to-[#4a2e15] border-b-[5px] border-[#2e1b0b] text-amber-300 shadow-lg text-left"
+            >
+              <span className="grid place-items-center w-10 h-10 rounded-full bg-amber-300/15 shrink-0">
+                <Gift className="w-5 h-5" aria-hidden />
               </span>
-            )}
-          </button>
+              <span className="flex-1 min-w-0">
+                <span className="block font-black text-[15px] sm:text-base">
+                  Lv.{level >= EVOLUTION_LEVEL ? MAX_LEVEL : EVOLUTION_LEVEL} 달성 보상
+                </span>
+                <span className="block text-[11px] sm:text-xs font-bold text-amber-200/70">어떤 보상이 기다리는지 확인해 보세요</span>
+              </span>
+              <ChevronRight className="w-5 h-5 opacity-70" aria-hidden />
+              {isMaxLevel && (
+                <span className="absolute -top-1.5 -right-1.5 flex h-4 w-4" aria-hidden>
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75" />
+                  <span className="relative inline-flex rounded-full h-4 w-4 bg-red-500 border-2 border-white" />
+                </span>
+              )}
+            </motion.button>
+          </motion.nav>
         </div>
       </main>
 
@@ -349,6 +504,29 @@ export default function GamePage() {
         onClose={() => setIsEvolutionModalOpen(false)}
         saveEvolution={saveEvolution}
       />
-    </div>
+    </GameShell>
+  );
+}
+
+const MotionLink = motion.create(Link);
+
+function MenuLink({
+  href, Icon, title, hint, face, className = '',
+}: { href: string; Icon: LucideIcon; title: string; hint: string; face: string; className?: string }) {
+  return (
+    <MotionLink
+      href={href}
+      whileHover={{ y: -2 }}
+      whileTap={{ y: 3 }}
+      className={`group relative flex items-center gap-3 px-4 py-3.5 rounded-[1.3rem] bg-gradient-to-b ${face} border-b-[5px] text-white shadow-lg overflow-hidden ${className}`}
+    >
+      <span className="grid place-items-center w-10 h-10 rounded-full bg-white/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.5)] shrink-0">
+        <Icon className="w-5 h-5 transition-transform group-hover:rotate-12" aria-hidden />
+      </span>
+      <span className="min-w-0">
+        <span className="block font-black text-[15px] sm:text-base leading-tight [text-shadow:0_1px_0_rgba(0,0,0,0.15)]">{title}</span>
+        <span className="block text-[11px] sm:text-xs font-bold text-white/80 truncate">{hint}</span>
+      </span>
+    </MotionLink>
   );
 }
