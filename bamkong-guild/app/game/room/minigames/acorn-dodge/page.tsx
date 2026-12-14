@@ -1,53 +1,261 @@
 // app/game/room/minigames/acorn-dodge/page.tsx
 'use client';
-import React, { useEffect, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { ArrowLeft, Play, RefreshCw, Award, AlertCircle } from 'lucide-react';
+import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { Timer } from 'lucide-react';
+import { toast } from 'sonner';
 import { useBamkongGrowth } from '@/app/game/hooks/useBamkongGrowth';
 import { SCORE_GAMES } from '@/app/game/growthConfig';
-import { toast } from 'sonner';
+import GameShell, { PANEL } from '@/app/game/components/GameShell';
+import {
+  ArcadeFrame, COUNTDOWN_FROM, FRAME_MS, MAX_DT,
+  setupHiDpiCanvas, useBestRecord, useSprite,
+  type ArcadePhase, type ArcadeResult,
+} from '../arcadeKit';
+
+const W = 800;
+const H = 600;
+const GROUND_H = 34;
+const PLAYER_SIZE = 72;
+const PLAYER_Y = H - GROUND_H - PLAYER_SIZE + 6;
+const HITBOX_SHRINK = 16; // 기존 난이도(48px 캐릭터, 6px 보정)와 비슷한 판정 폭
+const KEY_SPEED = 10; // 키보드 이동 (px/프레임)
+const POINTS_PER_SEC = 3;
+const MAX_POINTS = SCORE_GAMES.acorn.maxPoints;
 
 interface Acorn {
   x: number;
   y: number;
   speed: number;
   size: number;
+  rot: number;
+  spin: number;
+}
+
+/** 도토리: 몸통 + 깍정이(모자) + 꼭지 */
+function drawAcorn(ctx: CanvasRenderingContext2D, a: Acorn) {
+  const r = a.size / 2;
+  ctx.save();
+  ctx.translate(a.x + r, a.y + r);
+  ctx.rotate(a.rot);
+
+  const body = ctx.createLinearGradient(-r, 0, r, 0);
+  body.addColorStop(0, '#d99a52');
+  body.addColorStop(1, '#8a4f1d');
+  ctx.fillStyle = body;
+  ctx.beginPath();
+  ctx.ellipse(0, r * 0.2, r * 0.78, r * 0.85, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  ctx.beginPath();
+  ctx.ellipse(-r * 0.3, r * 0.05, r * 0.14, r * 0.3, -0.3, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#6b3f17';
+  ctx.beginPath();
+  ctx.ellipse(0, -r * 0.35, r * 0.95, r * 0.5, 0, Math.PI, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,220,170,0.25)';
+  ctx.lineWidth = 1.5;
+  for (let i = -2; i <= 2; i++) {
+    ctx.beginPath();
+    ctx.moveTo(i * r * 0.32 - r * 0.2, -r * 0.75);
+    ctx.lineTo(i * r * 0.32 + r * 0.2, -r * 0.35);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#4a2b0f';
+  ctx.fillRect(-r * 0.08, -r * 1.05, r * 0.16, r * 0.3);
+  ctx.restore();
+}
+
+function drawGround(ctx: CanvasRenderingContext2D) {
+  const g = ctx.createLinearGradient(0, H - GROUND_H, 0, H);
+  g.addColorStop(0, '#8fbf5a');
+  g.addColorStop(0.25, '#6f9a43');
+  g.addColorStop(1, '#5b7d35');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, H - GROUND_H, W, GROUND_H);
+  ctx.fillStyle = 'rgba(255,255,255,0.18)';
+  for (let x = 6; x < W; x += 22) ctx.fillRect(x, H - GROUND_H + 4, 10, 3);
 }
 
 export default function AcornDodgePage() {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const router = useRouter();
-  
-  // 훅에서 도토리 전용 데이터 가져오기
-  const { startScoreGame, finishScoreGame, acornPlays, isLoading } = useBamkongGrowth();
+  const { startScoreGame, finishScoreGame, acornPlays, isLoading, isEvolved, evolutionId } = useBamkongGrowth();
   const MAX_PLAYS = SCORE_GAMES.acorn.dailyLimit;
+  const playsLeft = Math.max(0, MAX_PLAYS - acornPlays);
+
+  const [phase, setPhase] = useState<ArcadePhase>('READY');
+  const [countdown, setCountdown] = useState(COUNTDOWN_FROM);
   const [isStarting, setIsStarting] = useState(false);
-  
-  const [gameState, setGameState] = useState<'START' | 'PLAYING' | 'GAMEOVER'>('START');
-  const [score, setScore] = useState(0);
-  const [timeSurvived, setTimeSurvived] = useState(0);
-  const [earnedPoints, setEarnedPoints] = useState(0); // 획득한 포인트 기록용
-  
-  const requestRef = useRef<number>(0);
-  const playerRef = useRef({ x: 400, y: 500, width: 48, height: 48 });
-  const acornsRef = useRef<Acorn[]>([]);
-  const frameRef = useRef(0);
+  const [result, setResult] = useState<ArcadeResult | null>(null);
+  const [shake, setShake] = useState(false);
+  const { best, submit: submitBest } = useBestRecord('acorn');
 
-  const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (gameState !== 'PLAYING') return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    const scaleX = canvas.width / rect.width;
-    
-    let newX = (e.clientX - rect.left) * scaleX - playerRef.current.width / 2;
-    newX = Math.max(0, Math.min(newX, canvas.width - playerRef.current.width));
-    playerRef.current.x = newX;
-  };
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const hudRef = useRef<HTMLSpanElement>(null);
+  const phaseRef = useRef<ArcadePhase>('READY');
+  const sim = useRef({ x: W / 2 - PLAYER_SIZE / 2, targetX: W / 2 - PLAYER_SIZE / 2, ms: 0, spawnAcc: 0, acorns: [] as Acorn[], lastSec: -1 });
+  const keys = useRef({ left: false, right: false });
+  const onCrashRef = useRef<() => void>(() => {});
+  const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
-    const startGame = async () => {
+  const sprite = useSprite(isEvolved && evolutionId ? `/images/evolutions/final-${evolutionId}.png` : '/images/characters/level-10.png');
+
+  useEffect(() => {
+    phaseRef.current = phase;
+  }, [phase]);
+
+  useEffect(() => () => timersRef.current.forEach(clearTimeout), []);
+
+  // 충돌 처리: 포인트 정산 (계산식은 기존과 동일, 서버가 경과 시간 기준으로 다시 상한 적용)
+  useEffect(() => {
+    onCrashRef.current = async () => {
+      const seconds = Math.floor(sim.current.ms / 1000);
+      const calculated = Math.min(MAX_POINTS, Math.floor((sim.current.ms / 1000) * POINTS_PER_SEC));
+      setShake(true);
+      timersRef.current.push(setTimeout(() => setShake(false), 450));
+      const isNewBest = submitBest(seconds);
+      setResult({ label: '버틴 시간', value: seconds, unit: '초', points: calculated > 0 ? null : 0, isNewBest });
+      setPhase('GAMEOVER');
+
+      if (calculated > 0) {
+        const awarded = await finishScoreGame('acorn', calculated);
+        setResult((prev) => (prev ? { ...prev, points: awarded ?? 0 } : prev));
+      }
+    };
+  }, [finishScoreGame, submitBest]);
+
+  // 키보드 (← → / A D)
+  useEffect(() => {
+    const set = (e: KeyboardEvent, down: boolean) => {
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.current.left = down;
+      else if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.current.right = down;
+      else return;
+      if (phaseRef.current === 'PLAYING') e.preventDefault();
+    };
+    const onDown = (e: KeyboardEvent) => set(e, true);
+    const onUp = (e: KeyboardEvent) => set(e, false);
+    window.addEventListener('keydown', onDown);
+    window.addEventListener('keyup', onUp);
+    return () => {
+      window.removeEventListener('keydown', onDown);
+      window.removeEventListener('keyup', onUp);
+    };
+  }, []);
+
+  // 렌더 루프 (진행 중에만 시뮬레이션, 그 외에는 캐릭터만 그림)
+  useEffect(() => {
+    const ctx = setupHiDpiCanvas(canvasRef.current, W, H);
+    if (!ctx) return;
+    let raf = 0;
+    let last = performance.now();
+
+    const loop = (now: number) => {
+      const dt = Math.min(MAX_DT, (now - last) / FRAME_MS);
+      last = now;
+      const s = sim.current;
+      const playing = phaseRef.current === 'PLAYING';
+
+      if (playing) {
+        s.ms += dt * FRAME_MS;
+        const f = s.ms / FRAME_MS; // 60fps 기준 경과 프레임
+
+        // 난이도: 시간이 지날수록 더 자주, 더 빠르게
+        const spawnEvery = Math.max(5, 30 - Math.floor(f / 300));
+        s.spawnAcc += dt;
+        while (s.spawnAcc >= spawnEvery) {
+          s.spawnAcc -= spawnEvery;
+          const size = 26 + Math.random() * 10;
+          s.acorns.push({
+            x: Math.random() * (W - size),
+            y: -size,
+            speed: 3 + Math.random() * 4 + f / 1000,
+            size,
+            rot: Math.random() * Math.PI,
+            spin: (Math.random() - 0.5) * 0.12,
+          });
+        }
+
+        if (keys.current.left) s.targetX -= KEY_SPEED * dt;
+        if (keys.current.right) s.targetX += KEY_SPEED * dt;
+        s.targetX = Math.max(0, Math.min(W - PLAYER_SIZE, s.targetX));
+        s.x += (s.targetX - s.x) * Math.min(1, 0.45 * dt);
+
+        const sec = Math.floor(s.ms / 1000);
+        if (sec !== s.lastSec && hudRef.current) {
+          s.lastSec = sec;
+          hudRef.current.textContent = `${sec}초`;
+        }
+      }
+
+      // ---- 그리기 ----
+      ctx.clearRect(0, 0, W, H);
+      drawGround(ctx);
+
+      // 그림자
+      ctx.fillStyle = 'rgba(40,25,10,0.25)';
+      ctx.beginPath();
+      ctx.ellipse(s.x + PLAYER_SIZE / 2, H - GROUND_H + 2, PLAYER_SIZE * 0.38, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 캐릭터 (움직이는 방향으로 살짝 기울기, 대기 중엔 둥실)
+      const tilt = playing ? Math.max(-0.25, Math.min(0.25, (s.targetX - s.x) * 0.006)) : 0;
+      const bob = playing ? 0 : Math.sin(now / 300) * 3;
+      const img = sprite.current;
+      ctx.save();
+      ctx.translate(s.x + PLAYER_SIZE / 2, PLAYER_Y + PLAYER_SIZE / 2 + bob);
+      ctx.rotate(tilt);
+      if (img) ctx.drawImage(img, -PLAYER_SIZE / 2, -PLAYER_SIZE / 2, PLAYER_SIZE, PLAYER_SIZE);
+      else {
+        ctx.fillStyle = '#f59e0b';
+        ctx.beginPath();
+        ctx.roundRect(-PLAYER_SIZE / 2, -PLAYER_SIZE / 2, PLAYER_SIZE, PLAYER_SIZE, 14);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // 도토리
+      const px = s.x + HITBOX_SHRINK;
+      const pw = PLAYER_SIZE - HITBOX_SHRINK * 2;
+      const py = PLAYER_Y + HITBOX_SHRINK;
+      const ph = PLAYER_SIZE - HITBOX_SHRINK * 1.5;
+      for (let i = s.acorns.length - 1; i >= 0; i--) {
+        const a = s.acorns[i];
+        if (playing) {
+          a.y += a.speed * dt;
+          a.rot += a.spin * dt;
+        }
+        if (a.y > H) {
+          s.acorns.splice(i, 1);
+          continue;
+        }
+        drawAcorn(ctx, a);
+
+        if (playing) {
+          // 원(도토리) - 사각형(캐릭터) 충돌
+          const r = a.size * 0.36;
+          const cx = a.x + a.size / 2;
+          const cy = a.y + a.size / 2;
+          const nx = Math.max(px, Math.min(cx, px + pw));
+          const ny = Math.max(py, Math.min(cy, py + ph));
+          if ((cx - nx) ** 2 + (cy - ny) ** 2 < r * r) {
+            phaseRef.current = 'GAMEOVER';
+            onCrashRef.current();
+            break;
+          }
+        }
+      }
+
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [sprite, isLoading]);
+
+  const startGame = async () => {
     if (isStarting) return;
-    if (acornPlays >= MAX_PLAYS) {
+    if (playsLeft <= 0) {
       toast.error('오늘 도전 기회를 모두 소진했습니다! 내일 다시 도전해 주세요.');
       return;
     }
@@ -56,178 +264,73 @@ export default function AcornDodgePage() {
     setIsStarting(false);
     if (!started) return;
 
-    setGameState('PLAYING');
-    setScore(0);
-    setTimeSurvived(0);
-    setEarnedPoints(0);
-    acornsRef.current = [];
-    frameRef.current = 0;
+    const s = sim.current;
+    s.ms = 0;
+    s.spawnAcc = 0;
+    s.acorns = [];
+    s.lastSec = -1;
+    s.x = s.targetX = W / 2 - PLAYER_SIZE / 2;
+    if (hudRef.current) hudRef.current.textContent = '0초';
+    setResult(null);
+
+    // 3-2-1 카운트다운 후 시작
+    setCountdown(COUNTDOWN_FROM);
+    setPhase('COUNTDOWN');
+    for (let i = 1; i <= COUNTDOWN_FROM; i++) {
+      timersRef.current.push(setTimeout(() => setCountdown(COUNTDOWN_FROM - i), i * 700));
+    }
+    timersRef.current.push(setTimeout(() => setPhase('PLAYING'), COUNTDOWN_FROM * 700 + 350));
   };
 
-  const gameOver = async () => {
-    setGameState('GAMEOVER');
-    cancelAnimationFrame(requestRef.current);
-
-    // 밸런싱: 1초당 3포인트, 최대 200포인트 (서버가 경과 시간 기준으로 다시 상한 적용)
-    const currentSurvived = frameRef.current / 60;
-    const calculatedPoints = Math.min(200, Math.floor(currentSurvived * 3));
-    setEarnedPoints(calculatedPoints);
-
-    if (calculatedPoints > 0) {
-      const awarded = await finishScoreGame('acorn', calculatedPoints);
-      if (awarded !== null) {
-        setEarnedPoints(awarded);
-        toast.success(`생존 성공! ${awarded} P를 획득했습니다.`);
-      }
-    }
+  // 마우스·터치: 손가락/커서 위치로 이동
+  const handlePointer = (e: PointerEvent<HTMLDivElement>) => {
+    if (phaseRef.current !== 'PLAYING') return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    sim.current.targetX = ((e.clientX - rect.left) / rect.width) * W - PLAYER_SIZE / 2;
   };
 
-  const update = () => {
-    if (gameState !== 'PLAYING') return;
-    const canvas = canvasRef.current;
-    const ctx = canvas?.getContext('2d');
-    if (!canvas || !ctx) return;
-
-    frameRef.current++;
-    setScore(prev => prev + 1);
-    if (frameRef.current % 60 === 0) setTimeSurvived(prev => prev + 1);
-
-    const spawnRate = Math.max(5, 30 - Math.floor(frameRef.current / 300));
-    if (frameRef.current % spawnRate === 0) {
-      acornsRef.current.push({
-        x: Math.random() * (canvas.width - 24),
-        y: -30,
-        speed: 3 + Math.random() * 4 + (frameRef.current / 1000),
-        size: 24
-      });
-    }
-
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-    ctx.fillStyle = '#f59e0b';
-    ctx.shadowColor = 'rgba(245, 158, 11, 0.5)';
-    ctx.shadowBlur = 15;
-    ctx.beginPath();
-    ctx.roundRect(playerRef.current.x, playerRef.current.y, playerRef.current.width, playerRef.current.height, 12);
-    ctx.fill();
-    ctx.shadowBlur = 0;
-
-    for (let i = acornsRef.current.length - 1; i >= 0; i--) {
-      const acorn = acornsRef.current[i];
-      acorn.y += acorn.speed;
-
-      ctx.fillStyle = '#78350f';
-      ctx.beginPath();
-      ctx.arc(acorn.x + acorn.size / 2, acorn.y + acorn.size / 2, acorn.size / 2, 0, Math.PI * 2);
-      ctx.fill();
-
-      if (acorn.y > canvas.height) {
-        acornsRef.current.splice(i, 1);
-        continue;
-      }
-
-      const hitBoxShrink = 6;
-      if (
-        playerRef.current.x + hitBoxShrink < acorn.x + acorn.size &&
-        playerRef.current.x + playerRef.current.width - hitBoxShrink > acorn.x &&
-        playerRef.current.y + hitBoxShrink < acorn.y + acorn.size &&
-        playerRef.current.y + playerRef.current.height - hitBoxShrink > acorn.y
-      ) {
-        gameOver();
-        return;
-      }
-    }
-    requestRef.current = requestAnimationFrame(update);
-  };
-
-  useEffect(() => {
-    if (gameState === 'PLAYING') {
-      requestRef.current = requestAnimationFrame(update);
-    }
-    return () => cancelAnimationFrame(requestRef.current!);
-  }, [gameState]);
-
-  if (isLoading) return null;
+  if (isLoading) {
+    return (
+      <GameShell backHref="/game/room/minigames" backLabel="게임 목록으로">
+        <div className="flex-1 grid place-items-center">
+          <div className={`${PANEL} px-8 py-6 font-black text-[#8a5a24]`}>게임 준비 중... 🌰</div>
+        </div>
+      </GameShell>
+    );
+  }
 
   return (
-    <div className="min-h-screen bg-stone-900 flex flex-col items-center p-6 select-none relative overflow-hidden">
-      <div className="absolute inset-0 bg-[url('/images/minigame/acorn-bg.jpg')] bg-cover bg-center opacity-20 pointer-events-none mix-blend-overlay"></div>
-      
-      <div className="w-full max-w-[800px] flex justify-between items-center mb-6 z-10 relative">
-        <button onClick={() => router.push('/game/room/minigames')}
-          className="flex items-center gap-2 text-stone-300 hover:text-white bg-white/5 hover:bg-white/10 px-4 py-2 rounded-xl transition-all"
-        >
-          <ArrowLeft className="w-5 h-5" /> 게임 목록으로
-        </button>
-        
-        {/* 플레이 횟수 및 스코어 표시 */}
-        <div className="flex gap-3">
-          <div className="bg-stone-800/80 border border-stone-600 px-4 py-2 rounded-xl text-stone-300 font-bold flex items-center gap-2">
-            도전 횟수 <span className={`${acornPlays >= MAX_PLAYS ? 'text-red-400' : 'text-amber-400'}`}>{MAX_PLAYS - acornPlays} / {MAX_PLAYS}</span>
-          </div>
-          {gameState === 'PLAYING' && (
-            <div className="bg-amber-950/80 border border-amber-500/50 px-6 py-2 rounded-xl text-amber-400 font-bold font-mono text-xl tracking-wider min-w-[100px] text-center">
-              {timeSurvived}s
-            </div>
-          )}
-        </div>
-      </div>
-
-      <div className={`relative rounded-2xl overflow-hidden shadow-[0_0_50px_rgba(0,0,0,0.5)] border-4 border-stone-800 bg-stone-950/80 z-10 w-full max-w-[800px] aspect-[4/3] ${gameState === 'PLAYING' ? 'cursor-none' : 'cursor-default'}`}>
-        <canvas
-          ref={canvasRef}
-          width={800}
-          height={600}
-          onMouseMove={handleMouseMove}
-          className="w-full h-full block"
-        />
-
-        {gameState !== 'PLAYING' && (
-          <div className="absolute inset-0 bg-stone-950/80 backdrop-blur-sm flex flex-col items-center justify-center p-8 text-center">
-            {gameState === 'START' ? (
-              <>
-                <div className="w-20 h-20 bg-amber-500/20 rounded-full flex items-center justify-center mb-6 border-2 border-amber-500/30">
-                  <Award className="w-10 h-10 text-amber-500" />
-                </div>
-                <h1 className="text-4xl font-black text-white mb-4 drop-shadow-lg">떨어지는 도토리 피하기</h1>
-                <p className="text-stone-300 mb-6 text-lg">
-                  쏟아지는 도토리를 피하세요!<br/>버틴 시간에 비례하여 포인트가 지급됩니다. (최대 200P)
-                </p>
-                {acornPlays >= MAX_PLAYS ? (
-                  <div className="flex items-center gap-2 text-red-400 bg-red-950/50 px-6 py-3 rounded-xl border border-red-900/50">
-                    <AlertCircle className="w-5 h-5" /> 오늘의 도전 기회를 모두 사용했습니다.
-                  </div>
-                ) : (
-                  <button onClick={startGame} className="flex items-center gap-2 bg-amber-500 hover:bg-amber-400 text-amber-950 px-10 py-4 rounded-2xl font-black text-xl transition-all hover:scale-105 active:scale-95 shadow-[0_0_20px_rgba(245,158,11,0.4)]">
-                    <Play className="fill-current w-6 h-6" /> 게임 시작
-                  </button>
-                )}
-              </>
-            ) : (
-              <>
-                <h2 className="text-5xl font-black text-red-500 mb-2 drop-shadow-[0_0_15px_rgba(239,68,68,0.5)]">GAME OVER</h2>
-                <div className="bg-stone-900 border border-stone-700 p-6 rounded-2xl mt-6 mb-8 min-w-[280px]">
-                  <p className="text-stone-400 text-sm mb-1">버틴 시간</p>
-                  <p className="text-white text-3xl font-black font-mono mb-4">{timeSurvived}<span className="text-lg text-stone-500 ml-1">초</span></p>
-                  <div className="h-px w-full bg-stone-700 mb-4"></div>
-                  <p className="text-stone-400 text-sm mb-1">획득 포인트</p>
-                  <p className="text-amber-400 text-2xl font-black">+{earnedPoints} P</p>
-                </div>
-                
-                {acornPlays >= MAX_PLAYS ? (
-                   <div className="flex items-center gap-2 text-red-400 bg-red-950/50 px-6 py-3 rounded-xl border border-red-900/50 mb-4">
-                    <AlertCircle className="w-5 h-5" /> 오늘의 기회를 모두 사용했습니다.
-                  </div>
-                ) : (
-                  <button onClick={startGame} className="flex items-center gap-2 bg-stone-700 hover:bg-stone-600 text-white px-8 py-4 rounded-2xl font-bold transition-all hover:scale-105 active:scale-95">
-                    <RefreshCw className="w-5 h-5" /> 다시 도전하기
-                  </button>
-                )}
-              </>
-            )}
-          </div>
-        )}
-      </div>
-    </div>
+    <ArcadeFrame
+      title="도토리 피하기"
+      emoji="🌰"
+      howTo={<>쏟아지는 도토리를 피해서 최대한 오래 버티세요!<br />마우스·손가락을 움직이거나 ← → 키로 이동해요.</>}
+      pointRule={`버틴 1초마다 ${POINTS_PER_SEC}P · 최대 ${MAX_POINTS}P`}
+      playsLeft={playsLeft}
+      maxPlays={MAX_PLAYS}
+      phase={phase}
+      countdown={countdown}
+      isStarting={isStarting}
+      onStart={startGame}
+      best={best}
+      bestUnit="초"
+      result={result}
+      aspect="aspect-[4/3]"
+      shake={shake}
+      frameProps={{
+        onPointerMove: handlePointer,
+        onPointerDown: handlePointer,
+        className: `bg-[url('/images/bg-mobile.jpg')] md:bg-[url('/images/bg-main.jpg')] bg-cover bg-center ${phase === 'PLAYING' ? 'cursor-none' : ''}`,
+      }}
+      hud={
+        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#fffaf1]/90 border border-[#e8d5b5] font-black text-[#5c3a16] text-sm sm:text-base tabular-nums shadow">
+          <Timer className="w-4 h-4 text-amber-600" aria-hidden />
+          <span ref={hudRef}>0초</span>
+        </span>
+      }
+    >
+      {/* 배경 위 가독성용 오버레이 */}
+      <div aria-hidden className="absolute inset-0 bg-[linear-gradient(180deg,rgba(255,244,220,0.25),rgba(255,244,220,0.55))]" />
+      <canvas ref={canvasRef} className="relative block w-full h-full" />
+    </ArcadeFrame>
   );
 }

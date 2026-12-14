@@ -1,73 +1,291 @@
 // app/game/room/minigames/dash/page.tsx
 'use client';
-import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
-import { ArrowLeft, Play, RefreshCw, Award, AlertCircle } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Footprints } from 'lucide-react';
+import { toast } from 'sonner';
 import { useBamkongGrowth } from '@/app/game/hooks/useBamkongGrowth';
 import { SCORE_GAMES } from '@/app/game/growthConfig';
-import { toast } from 'sonner';
+import GameShell, { PANEL } from '@/app/game/components/GameShell';
+import {
+  ArcadeFrame, COUNTDOWN_FROM, FRAME_MS, MAX_DT,
+  setupHiDpiCanvas, useBestRecord, useSprite,
+  type ArcadePhase, type ArcadeResult,
+} from '../arcadeKit';
+
+const W = 800;
+const H = 400;
+const GROUND_Y = 330; // 땅 윗면
+const PLAYER_SIZE = 64;
+const PLAYER_X = 110;
+const HITBOX_SHRINK = 12;
+// 물리 값은 60fps 1프레임 기준 (dt로 보정)
+const GRAVITY = 0.5;
+const JUMP_POWER = -11;
+const JUMP_BUFFER_MS = 120; // 착지 직전에 누른 점프도 인정
+const FRAMES_PER_METER = 5;
+const METERS_PER_POINT = 20;
+const MAX_POINTS = SCORE_GAMES.dash.maxPoints;
 
 interface Obstacle {
   x: number;
-  y: number;
-  width: number;
-  height: number;
-  speed: number;
-  passed: boolean;
+  w: number;
+  h: number;
+  kind: 'rock' | 'stump';
+}
+
+function drawHills(ctx: CanvasRenderingContext2D, offset: number, baseY: number, amp: number, freq: number, color: string) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(0, H);
+  for (let x = 0; x <= W; x += 20) {
+    const t = (x + offset) * freq;
+    ctx.lineTo(x, baseY - Math.sin(t) * amp - Math.sin(t * 2.3 + 1) * amp * 0.35);
+  }
+  ctx.lineTo(W, H);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function drawGround(ctx: CanvasRenderingContext2D, offset: number) {
+  ctx.fillStyle = '#7da74a';
+  ctx.fillRect(0, GROUND_Y, W, 10);
+  const g = ctx.createLinearGradient(0, GROUND_Y + 10, 0, H);
+  g.addColorStop(0, '#9b6a3a');
+  g.addColorStop(1, '#6e4724');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, GROUND_Y + 10, W, H - GROUND_Y - 10);
+  // 흘러가는 흙 무늬 (속도감)
+  ctx.fillStyle = 'rgba(255,230,190,0.18)';
+  const step = 46;
+  const shift = offset % step;
+  for (let x = -shift; x < W; x += step) {
+    ctx.fillRect(x, GROUND_Y + 26, 18, 4);
+    ctx.fillRect(x + 22, GROUND_Y + 48, 12, 3);
+  }
+  ctx.fillStyle = '#a3cc6a';
+  for (let x = -((offset * 1) % 14); x < W; x += 14) ctx.fillRect(x, GROUND_Y - 3, 6, 4);
+}
+
+function drawObstacle(ctx: CanvasRenderingContext2D, o: Obstacle) {
+  const y = GROUND_Y - o.h;
+  if (o.kind === 'rock') {
+    const g = ctx.createLinearGradient(0, y, 0, GROUND_Y);
+    g.addColorStop(0, '#b8b1a6');
+    g.addColorStop(1, '#7b746a');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(o.x, GROUND_Y);
+    ctx.quadraticCurveTo(o.x - 2, y + o.h * 0.3, o.x + o.w * 0.35, y);
+    ctx.quadraticCurveTo(o.x + o.w * 0.8, y - 2, o.x + o.w, y + o.h * 0.45);
+    ctx.lineTo(o.x + o.w, GROUND_Y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.3)';
+    ctx.fillRect(o.x + o.w * 0.3, y + 5, o.w * 0.25, 3);
+  } else {
+    // 나무 그루터기
+    ctx.fillStyle = '#7a4a22';
+    ctx.beginPath();
+    ctx.roundRect(o.x, y + 6, o.w, o.h - 6, 6);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,0.15)';
+    for (let i = 1; i < 4; i++) ctx.fillRect(o.x + (o.w / 4) * i - 1, y + 12, 2, o.h - 16);
+    ctx.fillStyle = '#e8c08a';
+    ctx.beginPath();
+    ctx.ellipse(o.x + o.w / 2, y + 7, o.w / 2, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#b8864f';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.ellipse(o.x + o.w / 2, y + 7, o.w / 4, 3.5, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = '#7da74a';
+    ctx.beginPath();
+    ctx.ellipse(o.x + o.w * 0.2, y + 3, 6, 4, -0.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
 }
 
 export default function BamkongDashPage() {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const router = useRouter();
-  
-  // 훅에서 Dash 전용 데이터 가져오기
-  const { startScoreGame, finishScoreGame, dashPlays, isLoading } = useBamkongGrowth();
+  const { startScoreGame, finishScoreGame, dashPlays, isLoading, isEvolved, evolutionId } = useBamkongGrowth();
   const MAX_PLAYS = SCORE_GAMES.dash.dailyLimit;
+  const playsLeft = Math.max(0, MAX_PLAYS - dashPlays);
+
+  const [phase, setPhase] = useState<ArcadePhase>('READY');
+  const [countdown, setCountdown] = useState(COUNTDOWN_FROM);
   const [isStarting, setIsStarting] = useState(false);
-  
-  const [gameState, setGameState] = useState<'START' | 'PLAYING' | 'GAMEOVER'>('START');
-  const [score, setScore] = useState(0); // 달린 거리
-  const [earnedPoints, setEarnedPoints] = useState(0);
-  
-  const requestRef = useRef<number>(0);
-  const frameRef = useRef(0);
-  const nextSpawnFrameRef = useRef(100);
-  
-  // 물리 엔진 변수
-  const gravity = 0.5;
-  const jumpPower = -11;
-  const groundY = 320; // 바닥 높이
+  const [result, setResult] = useState<ArcadeResult | null>(null);
+  const [shake, setShake] = useState(false);
+  const { best, submit: submitBest } = useBestRecord('dash');
 
-  const playerRef = useRef({ 
-    x: 100, 
-    y: groundY, 
-    width: 48, 
-    height: 48, 
-    velocityY: 0, 
-    isJumping: false 
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const hudRef = useRef<HTMLSpanElement>(null);
+  const phaseRef = useRef<ArcadePhase>('READY');
+  const sim = useRef({
+    frames: 0, scroll: 0, y: GROUND_Y - PLAYER_SIZE, vy: 0, grounded: true, squash: 0,
+    jumpQueuedAt: -Infinity, nextSpawn: 100, obstacles: [] as Obstacle[], lastMeter: -1,
   });
-  const obstaclesRef = useRef<Obstacle[]>([]);
+  const onCrashRef = useRef<() => void>(() => {});
+  const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
-  // 점프 액션
-  const jump = useCallback(() => {
-    if (gameState === 'PLAYING' && !playerRef.current.isJumping) {
-      playerRef.current.velocityY = jumpPower;
-      playerRef.current.isJumping = true;
-    }
-  }, [gameState]);
+  const sprite = useSprite(isEvolved && evolutionId ? `/images/evolutions/final-${evolutionId}.png` : '/images/characters/level-10.png');
 
-  // 키보드 & 클릭 이벤트
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.code === 'Space') jump();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [jump]);
+    phaseRef.current = phase;
+  }, [phase]);
 
-    const startGame = async () => {
+  useEffect(() => () => timersRef.current.forEach(clearTimeout), []);
+
+  const requestJump = () => {
+    if (phaseRef.current === 'PLAYING') sim.current.jumpQueuedAt = performance.now();
+  };
+
+  // 충돌 처리: 포인트 정산 (계산식은 기존과 동일, 서버가 경과 시간 기준으로 다시 상한 적용)
+  useEffect(() => {
+    onCrashRef.current = async () => {
+      const meters = Math.floor(sim.current.frames / FRAMES_PER_METER);
+      const calculated = Math.min(MAX_POINTS, Math.floor(meters / METERS_PER_POINT));
+      setShake(true);
+      timersRef.current.push(setTimeout(() => setShake(false), 450));
+      const isNewBest = submitBest(meters);
+      setResult({ label: '달린 거리', value: meters, unit: 'm', points: null, isNewBest });
+      setPhase('GAMEOVER');
+
+      const awarded = await finishScoreGame('dash', calculated);
+      setResult((prev) => (prev ? { ...prev, points: awarded ?? 0 } : prev));
+    };
+  }, [finishScoreGame, submitBest]);
+
+  // 키보드: Space / ↑ / W
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' && e.code !== 'ArrowUp' && e.code !== 'KeyW') return;
+      if (phaseRef.current !== 'PLAYING') return;
+      e.preventDefault(); // 스페이스로 페이지가 스크롤되지 않게
+      sim.current.jumpQueuedAt = performance.now();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // 렌더 루프
+  useEffect(() => {
+    const ctx = setupHiDpiCanvas(canvasRef.current, W, H);
+    if (!ctx) return;
+    let raf = 0;
+    let last = performance.now();
+
+    const loop = (now: number) => {
+      const dt = Math.min(MAX_DT, (now - last) / FRAME_MS);
+      last = now;
+      const s = sim.current;
+      const playing = phaseRef.current === 'PLAYING';
+      const speed = 5 + Math.floor(s.frames / 800);
+
+      if (playing) {
+        s.frames += dt;
+        s.scroll += speed * dt;
+
+        // 장애물 생성
+        if (s.frames >= s.nextSpawn) {
+          const isLarge = Math.random() > 0.8;
+          s.obstacles.push(isLarge ? { x: W, w: 44, h: 50, kind: 'stump' } : { x: W, w: 36, h: 32, kind: 'rock' });
+          const minGap = Math.max(60, 120 - Math.floor(s.frames / 100));
+          s.nextSpawn = s.frames + minGap + Math.random() * 40;
+        }
+
+        // 점프 (버퍼 안에 누른 입력이면 착지하자마자 점프)
+        if (s.grounded && now - s.jumpQueuedAt < JUMP_BUFFER_MS) {
+          s.vy = JUMP_POWER;
+          s.grounded = false;
+          s.jumpQueuedAt = -Infinity;
+        }
+        s.vy += GRAVITY * dt;
+        s.y += s.vy * dt;
+        if (s.y >= GROUND_Y - PLAYER_SIZE) {
+          if (!s.grounded) s.squash = 1;
+          s.y = GROUND_Y - PLAYER_SIZE;
+          s.vy = 0;
+          s.grounded = true;
+        }
+
+        const meter = Math.floor(s.frames / FRAMES_PER_METER);
+        if (meter !== s.lastMeter && hudRef.current) {
+          s.lastMeter = meter;
+          hudRef.current.textContent = `${meter}m`;
+        }
+      } else if (phaseRef.current !== 'GAMEOVER') {
+        s.scroll += 1.2 * dt; // 대기 중에도 배경이 천천히 흐름
+      }
+      s.squash = Math.max(0, s.squash - 0.12 * dt);
+
+      // ---- 그리기 ----
+      ctx.clearRect(0, 0, W, H);
+      drawHills(ctx, s.scroll * 0.15, 250, 26, 0.008, 'rgba(160,190,120,0.55)');
+      drawHills(ctx, s.scroll * 0.4, 300, 18, 0.014, 'rgba(120,160,80,0.75)');
+      drawGround(ctx, s.scroll);
+
+      // 그림자 (높이 뛸수록 작게)
+      const air = (GROUND_Y - PLAYER_SIZE - s.y) / 120;
+      ctx.fillStyle = `rgba(40,25,10,${0.28 - air * 0.15})`;
+      ctx.beginPath();
+      ctx.ellipse(PLAYER_X + PLAYER_SIZE / 2, GROUND_Y + 2, PLAYER_SIZE * 0.36 * (1 - air * 0.35), 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 캐릭터: 달릴 땐 통통, 공중에선 기울기, 착지 순간 찌그러짐
+      const runBob = s.grounded && playing ? Math.abs(Math.sin(s.scroll * 0.09)) * -4 : 0;
+      const idleBob = !playing ? Math.sin(now / 300) * 2 : 0;
+      const rot = s.grounded ? (playing ? Math.sin(s.scroll * 0.09) * 0.05 : 0) : Math.max(-0.3, Math.min(0.3, s.vy * 0.03));
+      const sx = 1 + s.squash * 0.15;
+      const sy = 1 - s.squash * 0.15;
+      const img = sprite.current;
+      ctx.save();
+      ctx.translate(PLAYER_X + PLAYER_SIZE / 2, s.y + PLAYER_SIZE + runBob + idleBob);
+      ctx.rotate(rot);
+      ctx.scale(sx, sy);
+      if (img) ctx.drawImage(img, -PLAYER_SIZE / 2, -PLAYER_SIZE, PLAYER_SIZE, PLAYER_SIZE);
+      else {
+        ctx.fillStyle = '#f59e0b';
+        ctx.beginPath();
+        ctx.roundRect(-PLAYER_SIZE / 2, -PLAYER_SIZE, PLAYER_SIZE, PLAYER_SIZE, 12);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // 장애물 이동·충돌
+      const px = PLAYER_X + HITBOX_SHRINK;
+      const pw = PLAYER_SIZE - HITBOX_SHRINK * 2;
+      const py = s.y + HITBOX_SHRINK;
+      const ph = PLAYER_SIZE - HITBOX_SHRINK;
+      for (let i = s.obstacles.length - 1; i >= 0; i--) {
+        const o = s.obstacles[i];
+        if (playing) o.x -= speed * dt;
+        if (o.x + o.w < 0) {
+          s.obstacles.splice(i, 1);
+          continue;
+        }
+        drawObstacle(ctx, o);
+
+        if (playing) {
+          const shrink = 4;
+          const oy = GROUND_Y - o.h;
+          if (px < o.x + o.w - shrink && px + pw > o.x + shrink && py < GROUND_Y && py + ph > oy + shrink) {
+            phaseRef.current = 'GAMEOVER';
+            onCrashRef.current();
+            break;
+          }
+        }
+      }
+
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [sprite, isLoading]);
+
+  const startGame = async () => {
     if (isStarting) return;
-    if (dashPlays >= MAX_PLAYS) {
+    if (playsLeft <= 0) {
       toast.error('오늘 도전 기회를 모두 소진했습니다! 내일 다시 도전해 주세요.');
       return;
     }
@@ -76,217 +294,68 @@ export default function BamkongDashPage() {
     setIsStarting(false);
     if (!started) return;
 
-    setGameState('PLAYING');
-    setScore(0);
-    setEarnedPoints(0);
-    obstaclesRef.current = [];
-    frameRef.current = 0;
-    nextSpawnFrameRef.current = 100;
+    const s = sim.current;
+    s.frames = 0;
+    s.obstacles = [];
+    s.nextSpawn = 100;
+    s.y = GROUND_Y - PLAYER_SIZE;
+    s.vy = 0;
+    s.grounded = true;
+    s.squash = 0;
+    s.jumpQueuedAt = -Infinity;
+    s.lastMeter = -1;
+    if (hudRef.current) hudRef.current.textContent = '0m';
+    setResult(null);
 
-    // 플레이어 초기화
-    playerRef.current.y = groundY;
-    playerRef.current.velocityY = 0;
-    playerRef.current.isJumping = false;
+    setCountdown(COUNTDOWN_FROM);
+    setPhase('COUNTDOWN');
+    for (let i = 1; i <= COUNTDOWN_FROM; i++) {
+      timersRef.current.push(setTimeout(() => setCountdown(COUNTDOWN_FROM - i), i * 700));
+    }
+    timersRef.current.push(setTimeout(() => setPhase('PLAYING'), COUNTDOWN_FROM * 700 + 350));
   };
 
-  const gameOver = async () => {
-    setGameState('GAMEOVER');
-    cancelAnimationFrame(requestRef.current);
-
-    const finalScore = Math.floor(frameRef.current / 5);
-    const calculatedPoints = Math.min(200, Math.floor(finalScore / 20));
-    setEarnedPoints(calculatedPoints);
-
-    const awarded = await finishScoreGame('dash', calculatedPoints);
-    if (awarded === null) return;
-    setEarnedPoints(awarded);
-    if (awarded > 0) toast.success(`질주 성공! ${awarded} P를 획득했습니다.`);
-    else toast.info('조금 더 멀리 달려보세요! (0 P 획득)');
-  };
-
-  const update = () => {
-    if (gameState !== 'PLAYING') return;
-    const canvas = canvasRef.current;
-    const ctx = canvas?.getContext('2d');
-    if (!canvas || !ctx) return;
-
-    frameRef.current++;
-    
-    // 스코어(거리) 증가
-    if (frameRef.current % 5 === 0) setScore(prev => prev + 1);
-
-    const baseSpeed = 5 + Math.floor(frameRef.current / 800);
-
-    if (frameRef.current >= nextSpawnFrameRef.current) {
-      const isLarge = Math.random() > 0.8;
-      const obsWidth = isLarge ? 48 : 32;
-      const obsHeight = isLarge ? 48 : 32;
-
-      obstaclesRef.current.push({
-        x: canvas.width,
-        y: groundY + 48 - obsHeight, // 바닥 높이에 정확히 맞춤
-        width: obsWidth,
-        height: obsHeight,
-        speed: baseSpeed,
-        passed: false
-      });
-
-      const minGap = Math.max(60, 120 - Math.floor(frameRef.current / 100));
-      nextSpawnFrameRef.current = frameRef.current + minGap + Math.floor(Math.random() * 40);
-    }
-
-    // 물리 업데이트 (중력 적용)
-    playerRef.current.velocityY += gravity;
-    playerRef.current.y += playerRef.current.velocityY;
-
-    // 바닥 충돌 체크
-    if (playerRef.current.y >= groundY) {
-      playerRef.current.y = groundY;
-      playerRef.current.velocityY = 0;
-      playerRef.current.isJumping = false;
-    }
-
-    // 화면 지우기
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-    // 바닥 그리기
-    ctx.fillStyle = '#292524'; // stone-800
-    ctx.fillRect(0, groundY + playerRef.current.height, canvas.width, canvas.height - groundY);
-
-    // 플레이어 그리기 (앰버 컬러)
-    ctx.fillStyle = '#f59e0b';
-    ctx.shadowColor = 'rgba(245, 158, 11, 0.5)';
-    ctx.shadowBlur = 15;
-    ctx.beginPath();
-    ctx.roundRect(playerRef.current.x, playerRef.current.y, playerRef.current.width, playerRef.current.height, 8);
-    ctx.fill();
-    ctx.shadowBlur = 0;
-
-    // 장애물 업데이트 및 충돌 체크
-    for (let i = obstaclesRef.current.length - 1; i >= 0; i--) {
-      const obs = obstaclesRef.current[i];
-      obs.x -= obs.speed;
-
-      // 장애물 그리기 (돌/가시 느낌)
-      ctx.fillStyle = '#ef4444'; // red-500
-      ctx.beginPath();
-      ctx.roundRect(obs.x, obs.y, obs.width, obs.height, 4);
-      ctx.fill();
-
-      // 충돌 판정 (Hitbox 보정 -4px)
-      const shrink = 4;
-      if (
-        playerRef.current.x + shrink < obs.x + obs.width &&
-        playerRef.current.x + playerRef.current.width - shrink > obs.x &&
-        playerRef.current.y + shrink < obs.y + obs.height &&
-        playerRef.current.y + playerRef.current.height - shrink > obs.y
-      ) {
-        gameOver();
-        return;
-      }
-
-      // 화면 밖으로 나간 장애물 제거
-      if (obs.x + obs.width < 0) {
-        obstaclesRef.current.splice(i, 1);
-      }
-    }
-    
-    requestRef.current = requestAnimationFrame(update);
-  };
-
-  useEffect(() => {
-    if (gameState === 'PLAYING') {
-      requestRef.current = requestAnimationFrame(update);
-    }
-    return () => cancelAnimationFrame(requestRef.current!);
-  }, [gameState]);
-
-  if (isLoading) return null;
+  if (isLoading) {
+    return (
+      <GameShell backHref="/game/room/minigames" backLabel="게임 목록으로">
+        <div className="flex-1 grid place-items-center">
+          <div className={`${PANEL} px-8 py-6 font-black text-[#8a5a24]`}>게임 준비 중... 🏃</div>
+        </div>
+      </GameShell>
+    );
+  }
 
   return (
-    <div className="min-h-screen bg-stone-900 flex flex-col items-center p-6 select-none relative overflow-hidden">
-      {/* 2D 횡스크롤 느낌의 배경 패턴 */}
-      <div className="absolute inset-0 opacity-10 pointer-events-none" 
-           style={{ backgroundImage: 'linear-gradient(90deg, #444 1px, transparent 1px)', backgroundSize: '100px 100%' }}>
-      </div>
-      
-      <div className="w-full max-w-[800px] flex justify-between items-center mb-6 z-10 relative">
-        <button onClick={() => router.push('/game/room/minigames')}
-          className="flex items-center gap-2 text-stone-300 hover:text-white bg-white/5 hover:bg-white/10 px-4 py-2 rounded-xl transition-all"
-        >
-          <ArrowLeft className="w-5 h-5" /> 게임 목록으로
-        </button>
-        
-        <div className="flex gap-3">
-          <div className="bg-stone-800/80 border border-stone-600 px-4 py-2 rounded-xl text-stone-300 font-bold flex items-center gap-2">
-            도전 횟수 <span className={`${dashPlays >= MAX_PLAYS ? 'text-red-400' : 'text-amber-400'}`}>{MAX_PLAYS - dashPlays} / {MAX_PLAYS}</span>
-          </div>
-          {gameState === 'PLAYING' && (
-            <div className="bg-amber-950/80 border border-amber-500/50 px-6 py-2 rounded-xl text-amber-400 font-bold font-mono text-xl tracking-wider min-w-[120px] text-center">
-              {score} m
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* 게임 캔버스 영역 */}
-      <div 
-        className="relative rounded-2xl overflow-hidden shadow-[0_0_50px_rgba(0,0,0,0.5)] border-4 border-stone-800 bg-stone-950/80 z-10 w-full max-w-[800px] aspect-[2/1] cursor-pointer"
-        onPointerDown={jump}
-      >
-        <canvas
-          ref={canvasRef}
-          width={800}
-          height={400}
-          className="w-full h-full block"
-        />
-
-        {gameState !== 'PLAYING' && (
-          <div className="absolute inset-0 bg-stone-950/80 backdrop-blur-sm flex flex-col items-center justify-center p-8 text-center">
-            {gameState === 'START' ? (
-              <>
-                <div className="w-20 h-20 bg-amber-500/20 rounded-full flex items-center justify-center mb-6 border-2 border-amber-500/30">
-                  <Play className="w-10 h-10 text-amber-500 ml-1" />
-                </div>
-                <h1 className="text-4xl font-black text-white mb-4 drop-shadow-lg">달려라 밤콩!</h1>
-                <p className="text-stone-300 mb-6 text-lg">
-                  화면을 클릭하거나 <kbd className="bg-stone-800 px-2 py-1 rounded-md text-amber-400 font-mono">Space</kbd> 키를 눌러 점프하세요!<br/>장애물을 피하고 끝없이 달려 포인트를 획득하세요.
-                </p>
-                {dashPlays >= MAX_PLAYS ? (
-                  <div className="flex items-center gap-2 text-red-400 bg-red-950/50 px-6 py-3 rounded-xl border border-red-900/50">
-                    <AlertCircle className="w-5 h-5" /> 오늘의 도전 기회를 모두 사용했습니다.
-                  </div>
-                ) : (
-                  <button onClick={startGame} className="flex items-center gap-2 bg-amber-500 hover:bg-amber-400 text-amber-950 px-10 py-4 rounded-2xl font-black text-xl transition-all hover:scale-105 active:scale-95 shadow-[0_0_20px_rgba(245,158,11,0.4)]">
-                    <Play className="fill-current w-6 h-6" /> 달리기 시작
-                  </button>
-                )}
-              </>
-            ) : (
-              <>
-                <h2 className="text-5xl font-black text-red-500 mb-2 drop-shadow-[0_0_15px_rgba(239,68,68,0.5)]">GAME OVER</h2>
-                <div className="bg-stone-900 border border-stone-700 p-6 rounded-2xl mt-6 mb-8 min-w-[280px]">
-                  <p className="text-stone-400 text-sm mb-1">달린 거리</p>
-                  <p className="text-white text-3xl font-black font-mono mb-4">{score}<span className="text-lg text-stone-500 ml-1">m</span></p>
-                  <div className="h-px w-full bg-stone-700 mb-4"></div>
-                  <p className="text-stone-400 text-sm mb-1">획득 포인트</p>
-                  <p className="text-amber-400 text-2xl font-black">+{earnedPoints} P</p>
-                </div>
-                
-                {dashPlays >= MAX_PLAYS ? (
-                   <div className="flex items-center gap-2 text-red-400 bg-red-950/50 px-6 py-3 rounded-xl border border-red-900/50 mb-4">
-                    <AlertCircle className="w-5 h-5" /> 오늘의 기회를 모두 사용했습니다.
-                  </div>
-                ) : (
-                  <button onClick={startGame} className="flex items-center gap-2 bg-stone-700 hover:bg-stone-600 text-white px-8 py-4 rounded-2xl font-bold transition-all hover:scale-105 active:scale-95">
-                    <RefreshCw className="w-5 h-5" /> 다시 달리기
-                  </button>
-                )}
-              </>
-            )}
-          </div>
-        )}
-      </div>
-    </div>
+    <ArcadeFrame
+      title="달려라 밤콩!"
+      emoji="🏃"
+      howTo={<>바위와 그루터기를 뛰어넘으며 최대한 멀리 달리세요!<br />화면을 누르거나 Space · ↑ 키로 점프해요.</>}
+      pointRule={`${METERS_PER_POINT}m마다 1P · 최대 ${MAX_POINTS}P`}
+      playsLeft={playsLeft}
+      maxPlays={MAX_PLAYS}
+      phase={phase}
+      countdown={countdown}
+      isStarting={isStarting}
+      onStart={startGame}
+      best={best}
+      bestUnit="m"
+      result={result}
+      aspect="aspect-[2/1]"
+      shake={shake}
+      frameProps={{
+        onPointerDown: requestJump,
+        className: 'cursor-pointer bg-[linear-gradient(180deg,#ffe9bf_0%,#fff4dc_55%,#f3e3c0_100%)]',
+      }}
+      hud={
+        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#fffaf1]/90 border border-[#e8d5b5] font-black text-[#5c3a16] text-sm sm:text-base tabular-nums shadow">
+          <Footprints className="w-4 h-4 text-amber-600" aria-hidden />
+          <span ref={hudRef}>0m</span>
+        </span>
+      }
+    >
+      {/* 해 */}
+      <div aria-hidden className="absolute top-[10%] right-[12%] w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-[radial-gradient(circle,#fff6d5_0%,#ffd77a_55%,rgba(255,200,90,0)_72%)]" />
+      <canvas ref={canvasRef} className="relative block w-full h-full" />
+    </ArcadeFrame>
   );
 }
