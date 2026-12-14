@@ -67,6 +67,35 @@ export function useBestRecord(key: string) {
   return { best, submit };
 }
 
+/** 게임 중 이벤트 경고/단계 상승 배너 */
+export interface ArcadeBanner {
+  id: number;
+  text: string;
+  sub?: string;
+  tone: 'warn' | 'level';
+}
+
+/** 배너 상태: 일정 시간 뒤 자동으로 사라짐 (이벤트는 몇 초에 한 번이라 setState로 충분) */
+export function useArcadeBanner() {
+  const [banner, setBanner] = useState<ArcadeBanner | null>(null);
+  const idRef = useRef(0);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => () => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+  }, []);
+
+  const show = (text: string, tone: ArcadeBanner['tone'], sub?: string, ms = 1800) => {
+    const id = ++idRef.current;
+    setBanner({ id, text, sub, tone });
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => setBanner((b) => (b?.id === id ? null : b)), ms);
+  };
+  const clear = () => setBanner(null);
+
+  return { banner, show, clear };
+}
+
 export interface ArcadeResult {
   /** 예: '버틴 시간' */
   label: string;
@@ -97,6 +126,7 @@ interface ArcadeFrameProps {
   aspect: string;
   /** 충돌 순간 흔들림 */
   shake: boolean;
+  banner?: ArcadeBanner | null;
   frameProps?: HTMLAttributes<HTMLDivElement>;
   children: ReactNode;
 }
@@ -107,7 +137,7 @@ const START_BUTTON =
 /** 도토리 피하기·달려라 밤콩 공통 화면 틀 */
 export function ArcadeFrame({
   title, emoji, howTo, pointRule, playsLeft, maxPlays, phase, countdown, isStarting, onStart,
-  best, bestUnit, result, hud, aspect, shake, frameProps, children,
+  best, bestUnit, result, hud, aspect, shake, banner, frameProps, children,
 }: ArcadeFrameProps) {
   const noPlays = playsLeft <= 0;
   const showCard = phase === 'READY' || phase === 'GAMEOVER';
@@ -227,6 +257,32 @@ export function ArcadeFrame({
                 )}
               </div>
             )}
+
+            {/* 이벤트 경고 / 단계 상승 배너 */}
+            <AnimatePresence>
+              {phase === 'PLAYING' && banner && (
+                <motion.div
+                  key={banner.id}
+                  initial={{ opacity: 0, y: -12, scale: 0.9 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -8 }}
+                  transition={{ type: 'spring', stiffness: 420, damping: 26 }}
+                  className="absolute top-12 sm:top-16 inset-x-0 flex justify-center pointer-events-none"
+                  role="status"
+                >
+                  <div
+                    className={`px-4 sm:px-5 py-1.5 sm:py-2 rounded-2xl text-center border-b-4 shadow-lg ${
+                      banner.tone === 'warn'
+                        ? 'bg-gradient-to-b from-rose-500 to-red-600 border-red-800/80 text-white'
+                        : 'bg-gradient-to-b from-amber-300 to-amber-500 border-amber-700/70 text-[#4a2b0f]'
+                    }`}
+                  >
+                    <p className="text-sm sm:text-lg font-black leading-tight">{banner.text}</p>
+                    {banner.sub && <p className="text-[10px] sm:text-xs font-bold opacity-90">{banner.sub}</p>}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
 
             {/* 카운트다운 */}
             <AnimatePresence>

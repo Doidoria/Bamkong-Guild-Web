@@ -1,14 +1,14 @@
 // app/game/room/minigames/acorn-dodge/page.tsx
 'use client';
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
-import { Timer } from 'lucide-react';
+import { Timer, Gauge } from 'lucide-react';
 import { toast } from 'sonner';
 import { useBamkongGrowth } from '@/app/game/hooks/useBamkongGrowth';
 import { SCORE_GAMES } from '@/app/game/growthConfig';
 import GameShell, { PANEL } from '@/app/game/components/GameShell';
 import {
   ArcadeFrame, COUNTDOWN_FROM, FRAME_MS, MAX_DT,
-  setupHiDpiCanvas, useBestRecord, useSprite,
+  setupHiDpiCanvas, useArcadeBanner, useBestRecord, useSprite,
   type ArcadePhase, type ArcadeResult,
 } from '../arcadeKit';
 
@@ -22,13 +22,51 @@ const KEY_SPEED = 10; // 키보드 이동 (px/프레임)
 const POINTS_PER_SEC = 3;
 const MAX_POINTS = SCORE_GAMES.acorn.maxPoints;
 
+// ───── 난이도 ─────
+/** 이 시간(초)마다 단계 상승 */
+const LEVEL_EVERY_SEC = 15;
+/** 이벤트 경고 후 실제 시작까지 */
+const EVENT_WARNING_MS = 1200;
+
+/** t초에 도토리 생성 간격(프레임): 22 → 약 70초에 최소 4 */
+const spawnEvery = (t: number) => Math.max(4, 22 - t * 0.25);
+/** t초에 도토리 낙하 속도(px/프레임) */
+const fallSpeed = (t: number) => 4 + Math.random() * 3 + t * 0.06;
+/** 30초부터 일부 도토리가 내 위치를 노림 (가만히 서 있으면 못 버팀). 최대 35% */
+const aimedChance = (t: number) => (t < 30 ? 0 : Math.min(0.35, 0.1 + (t - 30) * 0.006));
+/** 다음 이벤트까지 간격(ms): 14초 → 최소 6초 */
+const eventGapMs = (t: number) => Math.max(6000, 14000 - t * 80) + Math.random() * 3000;
+
+type EventType = 'shower' | 'wind' | 'giant' | 'wall' | 'dark';
+
+/** 이벤트별 등장 시점(초)·지속 시간·배너 문구 */
+const EVENTS: Record<EventType, { unlockAt: number; durationMs: number; text: string; sub: string }> = {
+  shower: { unlockAt: 10, durationMs: 4000, text: '🌰 도토리 소나기!', sub: '잠시 동안 도토리가 쏟아져요' },
+  giant: { unlockAt: 15, durationMs: 2500, text: '⚠️ 거대 도토리 낙하!', sub: '바닥의 그림자를 피하세요' },
+  wind: { unlockAt: 20, durationMs: 5000, text: '💨 돌풍 주의!', sub: '도토리가 옆으로 휩쓸려요' },
+  wall: { unlockAt: 30, durationMs: 3500, text: '🧱 도토리 벽!', sub: '틈은 딱 하나!' },
+  dark: { unlockAt: 45, durationMs: 5000, text: '🌙 어둠이 내려와요', sub: '내 주변만 보여요' },
+};
+
 interface Acorn {
   x: number;
   y: number;
+  vx: number;
   speed: number;
   size: number;
   rot: number;
   spin: number;
+}
+
+interface ActiveEvent {
+  type: EventType;
+  startAt: number; // ms (경고 끝)
+  endAt: number;
+  /** 바람 방향 -1/1, 거대 도토리 x, 벽 틈 위치 */
+  dir: number;
+  targetX: number;
+  gapStart: number;
+  fired: boolean;
 }
 
 /** 도토리: 몸통 + 깍정이(모자) + 꼭지 */
@@ -91,13 +129,20 @@ export default function AcornDodgePage() {
   const [result, setResult] = useState<ArcadeResult | null>(null);
   const [shake, setShake] = useState(false);
   const { best, submit: submitBest } = useBestRecord('acorn');
+  const { banner, show: showBanner, clear: clearBanner } = useArcadeBanner();
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const hudRef = useRef<HTMLSpanElement>(null);
+  const levelRef = useRef<HTMLSpanElement>(null);
   const phaseRef = useRef<ArcadePhase>('READY');
-  const sim = useRef({ x: W / 2 - PLAYER_SIZE / 2, targetX: W / 2 - PLAYER_SIZE / 2, ms: 0, spawnAcc: 0, acorns: [] as Acorn[], lastSec: -1 });
+  const sim = useRef({
+    x: W / 2 - PLAYER_SIZE / 2, targetX: W / 2 - PLAYER_SIZE / 2, ms: 0, spawnAcc: 0,
+    acorns: [] as Acorn[], lastSec: -1, level: 1,
+    event: null as ActiveEvent | null, nextEventAt: 8000, lastEvent: null as EventType | null,
+  });
   const keys = useRef({ left: false, right: false });
   const onCrashRef = useRef<() => void>(() => {});
+  const bannerRef = useRef(showBanner);
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
   const sprite = useSprite(isEvolved && evolutionId ? `/images/evolutions/final-${evolutionId}.png` : '/images/characters/level-10.png');
@@ -105,6 +150,10 @@ export default function AcornDodgePage() {
   useEffect(() => {
     phaseRef.current = phase;
   }, [phase]);
+
+  useEffect(() => {
+    bannerRef.current = showBanner;
+  });
 
   useEffect(() => () => timersRef.current.forEach(clearTimeout), []);
 
@@ -115,6 +164,7 @@ export default function AcornDodgePage() {
       const calculated = Math.min(MAX_POINTS, Math.floor((sim.current.ms / 1000) * POINTS_PER_SEC));
       setShake(true);
       timersRef.current.push(setTimeout(() => setShake(false), 450));
+      clearBanner();
       const isNewBest = submitBest(seconds);
       setResult({ label: '버틴 시간', value: seconds, unit: '초', points: calculated > 0 ? null : 0, isNewBest });
       setPhase('GAMEOVER');
@@ -124,7 +174,7 @@ export default function AcornDodgePage() {
         setResult((prev) => (prev ? { ...prev, points: awarded ?? 0 } : prev));
       }
     };
-  }, [finishScoreGame, submitBest]);
+  }, [finishScoreGame, submitBest, clearBanner]);
 
   // 키보드 (← → / A D)
   useEffect(() => {
@@ -151,30 +201,93 @@ export default function AcornDodgePage() {
     let raf = 0;
     let last = performance.now();
 
+    const spawn = (x: number, size: number, speed: number, vx = 0) => {
+      sim.current.acorns.push({ x, y: -size, vx, speed, size, rot: Math.random() * Math.PI, spin: (Math.random() - 0.5) * 0.12 });
+    };
+
+    /** 이벤트 고르기: 해금된 것 중 직전과 다른 것 */
+    const pickEvent = (t: number): EventType | null => {
+      const pool = (Object.keys(EVENTS) as EventType[]).filter((e) => t >= EVENTS[e].unlockAt && e !== sim.current.lastEvent);
+      return pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
+    };
+
     const loop = (now: number) => {
       const dt = Math.min(MAX_DT, (now - last) / FRAME_MS);
       last = now;
       const s = sim.current;
       const playing = phaseRef.current === 'PLAYING';
+      const t = s.ms / 1000;
+      const ev = s.event;
+      const evActive = ev && s.ms >= ev.startAt;
 
       if (playing) {
         s.ms += dt * FRAME_MS;
-        const f = s.ms / FRAME_MS; // 60fps 기준 경과 프레임
 
-        // 난이도: 시간이 지날수록 더 자주, 더 빠르게
-        const spawnEvery = Math.max(5, 30 - Math.floor(f / 300));
+        // ── 단계 상승 ──
+        const level = 1 + Math.floor(t / LEVEL_EVERY_SEC);
+        if (level !== s.level) {
+          s.level = level;
+          if (levelRef.current) levelRef.current.textContent = `Lv.${level}`;
+          if (!s.event) bannerRef.current(`Lv.${level} 난이도 상승!`, 'level', '도토리가 더 빠르고 많아져요', 1400);
+        }
+
+        // ── 이벤트 스케줄 ──
+        if (!s.event && s.ms >= s.nextEventAt) {
+          const type = pickEvent(t);
+          if (type) {
+            const cfg = EVENTS[type];
+            const startAt = s.ms + EVENT_WARNING_MS;
+            s.event = {
+              type, startAt, endAt: startAt + cfg.durationMs,
+              dir: Math.random() < 0.5 ? -1 : 1,
+              targetX: s.x + PLAYER_SIZE / 2, // 거대 도토리는 경고 시점의 내 위치를 노림
+              gapStart: 1 + Math.floor(Math.random() * 12),
+              fired: false,
+            };
+            s.lastEvent = type;
+            bannerRef.current(cfg.text, 'warn', cfg.sub, EVENT_WARNING_MS + 900);
+          } else {
+            s.nextEventAt = s.ms + 3000;
+          }
+        }
+        if (s.event && s.ms >= s.event.endAt) {
+          s.event = null;
+          s.nextEventAt = s.ms + eventGapMs(t);
+        }
+
+        // ── 일반 도토리 ──
+        const isWall = ev?.type === 'wall';
+        const wallPause = isWall && !ev.fired; // 벽 경고 중엔 일반 도토리 멈춤 (틈이 보이게)
+        const rate = evActive && ev.type === 'shower' ? 0.35 : isWall ? 2 : 1; // 소나기는 3배, 벽이 떨어지는 동안은 절반
+        const every = spawnEvery(t) * rate;
         s.spawnAcc += dt;
-        while (s.spawnAcc >= spawnEvery) {
-          s.spawnAcc -= spawnEvery;
-          const size = 26 + Math.random() * 10;
-          s.acorns.push({
-            x: Math.random() * (W - size),
-            y: -size,
-            speed: 3 + Math.random() * 4 + f / 1000,
-            size,
-            rot: Math.random() * Math.PI,
-            spin: (Math.random() - 0.5) * 0.12,
-          });
+        while (s.spawnAcc >= every) {
+          s.spawnAcc -= every;
+          if (wallPause) continue;
+          // 20초 이후 가끔 큰 도토리
+          const big = t > 20 && Math.random() < Math.min(0.25, (t - 20) * 0.005);
+          const size = (26 + Math.random() * 10) * (big ? 1.6 : 1);
+          const aimed = Math.random() < aimedChance(t);
+          const x = aimed
+            ? s.x + PLAYER_SIZE / 2 - size / 2 + (Math.random() - 0.5) * 120 // 내 위치 ±60px
+            : Math.random() * (W - size);
+          spawn(Math.max(0, Math.min(W - size, x)), size, fallSpeed(t) * (big ? 0.85 : 1));
+        }
+
+        // ── 즉발 이벤트 (경고가 끝나는 순간 1회) ──
+        if (evActive && !ev.fired) {
+          ev.fired = true;
+          if (ev.type === 'giant') {
+            const size = 120;
+            spawn(Math.max(0, Math.min(W - size, ev.targetX - size / 2)), size, 5 + t * 0.03);
+          } else if (ev.type === 'wall') {
+            // 50px 간격 16칸 중 3칸(150px)만 비움
+            const speed = 4.5 + t * 0.03;
+            for (let i = 0; i < 16; i++) {
+              if (i >= ev.gapStart && i < ev.gapStart + 3) continue;
+              spawn(i * 50 + 4, 40, speed);
+            }
+          }
         }
 
         if (keys.current.left) s.targetX -= KEY_SPEED * dt;
@@ -192,6 +305,20 @@ export default function AcornDodgePage() {
       // ---- 그리기 ----
       ctx.clearRect(0, 0, W, H);
       drawGround(ctx);
+
+      // 경고 표시: 거대 도토리 착지 지점 그림자 / 벽의 틈 위치
+      if (playing && ev && !ev.fired) {
+        const k = 1 - Math.max(0, ev.startAt - s.ms) / EVENT_WARNING_MS; // 0 → 1
+        if (ev.type === 'giant') {
+          ctx.fillStyle = `rgba(180,30,30,${0.15 + 0.25 * k})`;
+          ctx.beginPath();
+          ctx.ellipse(ev.targetX, H - GROUND_H + 4, 30 + 40 * k, 10, 0, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (ev.type === 'wall') {
+          ctx.fillStyle = 'rgba(80,160,60,0.35)';
+          ctx.fillRect(ev.gapStart * 50, 0, 150, 10);
+        }
+      }
 
       // 그림자
       ctx.fillStyle = 'rgba(40,25,10,0.25)';
@@ -215,7 +342,8 @@ export default function AcornDodgePage() {
       }
       ctx.restore();
 
-      // 도토리
+      // 도토리 이동·충돌
+      const windVx = playing && evActive && ev.type === 'wind' ? ev.dir * (2 + t * 0.015) : 0;
       const px = s.x + HITBOX_SHRINK;
       const pw = PLAYER_SIZE - HITBOX_SHRINK * 2;
       const py = PLAYER_Y + HITBOX_SHRINK;
@@ -223,10 +351,12 @@ export default function AcornDodgePage() {
       for (let i = s.acorns.length - 1; i >= 0; i--) {
         const a = s.acorns[i];
         if (playing) {
+          a.vx += (windVx - a.vx) * 0.05 * dt; // 바람은 서서히 반영
+          a.x += a.vx * dt;
           a.y += a.speed * dt;
-          a.rot += a.spin * dt;
+          a.rot += (a.spin + a.vx * 0.01) * dt;
         }
-        if (a.y > H) {
+        if (a.y > H || a.x < -a.size * 2 || a.x > W + a.size) {
           s.acorns.splice(i, 1);
           continue;
         }
@@ -245,6 +375,32 @@ export default function AcornDodgePage() {
             break;
           }
         }
+      }
+
+      // 바람 줄기
+      if (windVx) {
+        ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+        ctx.lineWidth = 2;
+        for (let i = 0; i < 7; i++) {
+          const y = ((i * 97 + now * 0.05) % (H - 80)) + 20;
+          const x = ((i * 173 + now * 0.6 * Math.sign(windVx)) % (W + 200) + W + 200) % (W + 200) - 100;
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+          ctx.lineTo(x + 60 * Math.sign(windVx), y);
+          ctx.stroke();
+        }
+      }
+
+      // 어둠: 내 주변만 밝게
+      if (playing && evActive && ev.type === 'dark') {
+        const fade = Math.min(1, (s.ms - ev.startAt) / 400, (ev.endAt - s.ms) / 400);
+        const cx = s.x + PLAYER_SIZE / 2;
+        const cy = PLAYER_Y + PLAYER_SIZE / 2;
+        const g = ctx.createRadialGradient(cx, cy, 110, cx, cy, 250);
+        g.addColorStop(0, 'rgba(20,12,5,0)');
+        g.addColorStop(1, `rgba(20,12,5,${0.9 * fade})`);
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, W, H);
       }
 
       raf = requestAnimationFrame(loop);
@@ -269,9 +425,15 @@ export default function AcornDodgePage() {
     s.spawnAcc = 0;
     s.acorns = [];
     s.lastSec = -1;
+    s.level = 1;
+    s.event = null;
+    s.lastEvent = null;
+    s.nextEventAt = 8000;
     s.x = s.targetX = W / 2 - PLAYER_SIZE / 2;
     if (hudRef.current) hudRef.current.textContent = '0초';
+    if (levelRef.current) levelRef.current.textContent = 'Lv.1';
     setResult(null);
+    clearBanner();
 
     // 3-2-1 카운트다운 후 시작
     setCountdown(COUNTDOWN_FROM);
@@ -303,7 +465,7 @@ export default function AcornDodgePage() {
     <ArcadeFrame
       title="도토리 피하기"
       emoji="🌰"
-      howTo={<>쏟아지는 도토리를 피해서 최대한 오래 버티세요!<br />마우스·손가락을 움직이거나 ← → 키로 이동해요.</>}
+      howTo={<>쏟아지는 도토리를 피해서 최대한 오래 버티세요!<br />마우스·손가락을 움직이거나 ← → 키로 이동해요.<br />오래 버틸수록 빨라지고, 소나기·돌풍·거대 도토리 같은 이벤트가 찾아와요!</>}
       pointRule={`버틴 1초마다 ${POINTS_PER_SEC}P · 최대 ${MAX_POINTS}P`}
       playsLeft={playsLeft}
       maxPlays={MAX_PLAYS}
@@ -316,6 +478,7 @@ export default function AcornDodgePage() {
       result={result}
       aspect="aspect-[4/3]"
       shake={shake}
+      banner={banner}
       frameProps={{
         onPointerMove: handlePointer,
         onPointerDown: handlePointer,
@@ -325,6 +488,9 @@ export default function AcornDodgePage() {
         <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#fffaf1]/90 border border-[#e8d5b5] font-black text-[#5c3a16] text-sm sm:text-base tabular-nums shadow">
           <Timer className="w-4 h-4 text-amber-600" aria-hidden />
           <span ref={hudRef}>0초</span>
+          <span className="text-[#d6c19c]" aria-hidden>·</span>
+          <Gauge className="w-4 h-4 text-rose-500" aria-hidden />
+          <span ref={levelRef}>Lv.1</span>
         </span>
       }
     >
