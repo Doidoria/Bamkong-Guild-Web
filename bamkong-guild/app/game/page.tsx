@@ -301,7 +301,7 @@ export default function GamePage() {
           <Leaderboard myId={user.id} />
           <div className="flex w-full gap-3 sm:gap-4">
             <Link
-              href="/minigames"
+              href="/game/minigames"
               className="group relative flex-1 flex flex-col items-center justify-center gap-1.5 sm:gap-2 p-3 sm:p-4 bg-gradient-to-r from-amber-500 to-orange-500 text-white rounded-[1.2rem] sm:rounded-[1.5rem] shadow-[0_6px_0_0_#92400e,0_10px_15px_rgba(245,158,11,0.3)] sm:shadow-[0_8px_0_0_#92400e,0_15px_20px_rgba(245,158,11,0.3)] hover:translate-y-1 active:translate-y-2 active:shadow-none transition-all duration-200 border border-orange-400/50"
             >
               <div className="absolute -top-3 sm:-top-4 left-1/2 -translate-x-1/2 w-max bg-white text-orange-600 px-2 sm:px-3 py-1 rounded-full text-[10px] sm:text-[11px] font-black shadow-md border border-orange-200 animate-bounce">
