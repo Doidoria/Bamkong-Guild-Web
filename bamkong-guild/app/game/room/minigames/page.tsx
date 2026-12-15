@@ -2,7 +2,7 @@
 'use client';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
-import { Gamepad2, Lock, Play, Footprints, type LucideIcon } from 'lucide-react';
+import { Gamepad2, Lock, Play, Footprints, Layers, Hammer, type LucideIcon } from 'lucide-react';
 import { useBamkongGrowth } from '@/app/game/hooks/useBamkongGrowth';
 import GameShell, { PANEL, PointsPill } from '@/app/game/components/GameShell';
 
@@ -30,11 +30,29 @@ const GAMES: readonly ArcadeGame[] = [
   {
     href: '/game/room/minigames/dash',
     title: '달려라 밤콩!',
-    badge: 'NEW',
+    badge: '인기',
     desc: '장애물을 뛰어넘고 끝없이 달려보세요! 달린 거리에 비례하여 포인트를 획득합니다.',
     emoji: '🏃',
     Icon: Footprints,
     art: 'bg-[repeating-linear-gradient(90deg,rgba(255,255,255,0.18)_0_2px,transparent_2px_22px),linear-gradient(180deg,#bfe3a8,#7fb86a)]',
+  },
+  {
+    href: '/game/room/minigames/stack',
+    title: '도토리 쌓기',
+    badge: 'NEW',
+    desc: '움직이는 블록을 타이밍 맞춰 내려놓아 높이 쌓아 보세요! 딱 맞추면 PERFECT 보너스.',
+    emoji: '🧱',
+    Icon: Layers,
+    art: 'bg-[repeating-linear-gradient(180deg,rgba(138,79,29,0.22)_0_14px,transparent_14px_18px),linear-gradient(180deg,#9cd6f7,#f7c98b)]',
+  },
+  {
+    href: '/game/room/minigames/mole',
+    title: '밤콩 두더지 잡기',
+    badge: 'NEW',
+    desc: '구멍에서 튀어나오는 밤콩이를 재빨리 잡으세요! 가시 밤송이는 조심해요.',
+    emoji: '🔨',
+    Icon: Hammer,
+    art: 'bg-[radial-gradient(ellipse_at_50%_70%,#5c3a16_0_18%,transparent_19%),linear-gradient(180deg,#bfe6fb_0_20%,#a5d66d_20%,#6f9a43)]',
   },
 ];
 

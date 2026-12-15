@@ -43,12 +43,25 @@ export type MinigameOutcome =
  * maxPointsPerSec: 서버가 "경과 시간 × 이 값"을 넘는 점수는 잘라냄.
  * 게임 루프가 requestAnimationFrame(화면 주사율) 기준이라 144Hz 모니터는 60Hz보다 빨리 쌓이므로 여유 있게 설정
  * (60Hz 기준 도토리 초당 3P, 달려라 밤콩 초당 0.6P)
+ * - 도토리 쌓기: 한 층에 최소 약 0.4초(블록이 화면 끝에서 출발) × 층당 최대 3P → 초당 약 7.5P
+ * - 밤콩 찾기: 45초 제한, 동시에 최대 3마리 × 황금 밤콩 5P → 실제로는 초당 4P 안팎
  */
 export const SCORE_GAMES = {
   acorn: { dailyLimit: 5, maxPoints: 200, maxPointsPerSec: 9 },
   dash: { dailyLimit: 5, maxPoints: 200, maxPointsPerSec: 2 },
+  stack: { dailyLimit: 5, maxPoints: 200, maxPointsPerSec: 8 },
+  mole: { dailyLimit: 5, maxPoints: 200, maxPointsPerSec: 8 },
 } as const;
 export type ScoreGameId = keyof typeof SCORE_GAMES;
+export const SCORE_GAME_IDS = Object.keys(SCORE_GAMES) as ScoreGameId[];
+
+/** 성장 문서에서 게임별 오늘 도전 기록 필드 (서버·관리자 초기화 공용) */
+export const SCORE_HISTORY_FIELD: Record<ScoreGameId, string> = {
+  acorn: 'acornPlayHistory',
+  dash: 'dashPlayHistory',
+  stack: 'stackPlayHistory',
+  mole: 'molePlayHistory',
+};
 
 // ───── 진화 ─────
 export const EVOLUTION_IDS = [1, 2, 3, 4, 5, 6, 7, 8] as const;

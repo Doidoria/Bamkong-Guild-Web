@@ -124,6 +124,8 @@ interface ArcadeFrameProps {
   hud: ReactNode;
   /** 예: 'aspect-[4/3]' */
   aspect: string;
+  /** 세로형 게임처럼 너무 커지지 않게 액자 최대 너비 제한 (예: 'max-w-[480px]') */
+  frameMaxWidth?: string;
   /** 충돌 순간 흔들림 */
   shake: boolean;
   banner?: ArcadeBanner | null;
@@ -136,10 +138,10 @@ interface ArcadeFrameProps {
 const START_BUTTON =
   'inline-flex items-center justify-center gap-2 px-8 sm:px-10 py-3.5 rounded-2xl font-black text-lg sm:text-xl text-white bg-gradient-to-b from-amber-400 to-orange-500 border-b-[6px] border-orange-700/80 shadow-[0_14px_24px_-10px_rgba(194,65,12,0.7)] [text-shadow:0_1px_0_rgba(124,45,18,0.35)] hover:brightness-105 active:translate-y-[3px] active:border-b-[3px] transition-all disabled:opacity-60';
 
-/** 도토리 피하기·달려라 밤콩 공통 화면 틀 */
+/** 오락실 점수 게임 공통 화면 틀 */
 export function ArcadeFrame({
   title, emoji, howTo, pointRule, playsLeft, maxPlays, phase, countdown, isStarting, onStart,
-  best, bestUnit, result, hud, aspect, shake, banner, adminTool, frameProps, children,
+  best, bestUnit, result, hud, aspect, frameMaxWidth, shake, banner, adminTool, frameProps, children,
 }: ArcadeFrameProps) {
   const noPlays = playsLeft <= 0;
   const showCard = phase === 'READY' || phase === 'GAMEOVER';
@@ -250,7 +252,7 @@ export function ArcadeFrame({
         <motion.div
           animate={shake ? { x: [0, -10, 9, -6, 4, 0] } : { x: 0 }}
           transition={{ duration: 0.4 }}
-          className="w-full p-2 sm:p-3 rounded-[1.75rem] bg-gradient-to-b from-[#8a5a24] to-[#5c3a16] shadow-[0_24px_48px_-20px_rgba(42,26,11,0.8)]"
+          className={`w-full ${frameMaxWidth ?? ''} p-2 sm:p-3 rounded-[1.75rem] bg-gradient-to-b from-[#8a5a24] to-[#5c3a16] shadow-[0_24px_48px_-20px_rgba(42,26,11,0.8)]`}
         >
           <div
             {...frameProps}

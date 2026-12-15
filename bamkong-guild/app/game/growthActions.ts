@@ -30,6 +30,8 @@ import {
   type GrowthSnapshot,
   type GrowthUpdate,
   type MinigameOutcome,
+  SCORE_GAME_IDS,
+  SCORE_HISTORY_FIELD,
   type ScoreGameId,
 } from './growthConfig';
 
@@ -40,10 +42,6 @@ const DISCORD_CDN = 'https://cdn.discordapp.com/';
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 const SCORE_SESSION_TTL_MS = 30 * 60 * 1000;
 const SCORE_GRACE_SEC = 2;
-const HISTORY_FIELD: Record<ScoreGameId, string> = {
-  acorn: 'acornPlayHistory',
-  dash: 'dashPlayHistory',
-};
 
 // ───────────── 공통 유틸 ─────────────
 
@@ -140,10 +138,9 @@ function parseGrowth(data: DocumentData, now: number): GrowthState {
     evolutionId: typeof data.evolutionId === 'number' ? data.evolutionId : null,
     equippedSkin: typeof data.equippedSkin === 'number' ? data.equippedSkin : null,
     playedAt,
-    scoreHistory: {
-      acorn: parseHistory(data.acornPlayHistory),
-      dash: parseHistory(data.dashPlayHistory),
-    },
+    scoreHistory: Object.fromEntries(
+      SCORE_GAME_IDS.map((id) => [id, parseHistory(data[SCORE_HISTORY_FIELD[id]])]),
+    ) as Record<ScoreGameId, PlayHistory>,
     activeScoreGame: parseActive(data.activeScoreGame),
   };
 }
@@ -174,10 +171,9 @@ function toSnapshot(s: GrowthState, now: number): GrowthSnapshot {
       dice: playedToday(s, 'dice', now),
       card: playedToday(s, 'card', now),
     },
-    scorePlays: {
-      acorn: todayCount(s, 'acorn', now),
-      dash: todayCount(s, 'dash', now),
-    },
+    scorePlays: Object.fromEntries(
+      SCORE_GAME_IDS.map((id) => [id, todayCount(s, id, now)]),
+    ) as Record<ScoreGameId, number>,
   };
 }
 
@@ -462,7 +458,7 @@ export async function finishScoreGame(
       return {
         patch: {
           gamePoints: s.gamePoints,
-          [HISTORY_FIELD[gameId]]: s.scoreHistory[gameId],
+          [SCORE_HISTORY_FIELD[gameId]]: s.scoreHistory[gameId],
           activeScoreGame: FieldValue.delete(),
         },
         result: awarded,

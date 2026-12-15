@@ -24,6 +24,7 @@ import {
   type GrowthSnapshot,
   type GrowthUpdate,
   type MinigameOutcome,
+  SCORE_GAME_IDS,
   type ScoreGameId,
 } from '../growthConfig';
 
@@ -66,8 +67,11 @@ export function useBamkongGrowth() {
   const [isEvolved, setIsEvolved] = useState(false);
   const [evolutionId, setEvolutionId] = useState<number | null>(null);
   const [skinId, setSkinId] = useState<number | null>(null);
-  const [acornPlays, setAcornPlays] = useState(0);
-  const [dashPlays, setDashPlays] = useState(0);
+  const [scorePlays, setScorePlays] = useState<Record<ScoreGameId, number>>(
+    () => Object.fromEntries(SCORE_GAME_IDS.map((id) => [id, 0])) as Record<ScoreGameId, number>,
+  );
+  const acornPlays = scorePlays.acorn;
+  const dashPlays = scorePlays.dash;
 
   const maxExp = getMaxExp(level);
   const lastActionRef = useRef<number>(Date.now());
@@ -83,8 +87,7 @@ export function useBamkongGrowth() {
     setEvolutionId(s.evolutionId);
     setSkinId(s.skinId);
     setPlayedGames(s.playedGames);
-    setAcornPlays(s.scorePlays.acorn);
-    setDashPlays(s.scorePlays.dash);
+    setScorePlays(s.scorePlays);
     lastActionRef.current = s.apUpdatedAt;
   }, []);
 
@@ -269,6 +272,6 @@ export function useBamkongGrowth() {
     gainExp,
     playedGames, handleMinigamePlay,
     saveEvolution, isEvolved, evolutionId, skinId,
-    acornPlays, dashPlays, startScoreGame, finishScoreGame,
+    scorePlays, acornPlays, dashPlays, startScoreGame, finishScoreGame,
   };
 }

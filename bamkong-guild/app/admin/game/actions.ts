@@ -17,7 +17,7 @@ import {
   type BamkongUser,
   type GameUserPatch,
 } from './types';
-import { MAX_SKIN_ID } from '@/app/game/growthConfig';
+import { MAX_SKIN_ID, SCORE_GAME_IDS, SCORE_HISTORY_FIELD } from '@/app/game/growthConfig';
 import {
   sanitizeOwnedItems,
   sanitizePlacedItems,
@@ -30,6 +30,11 @@ const LIST_FIELDS = ['name', 'guildNickname', 'globalName', 'level', 'exp', 'ap'
 
 function run<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
   return runAdminAction(fn, 'admin/game');
+}
+
+/** 점수 게임 전체의 오늘 도전 기록을 비우는 필드 (게임이 늘어도 자동 포함) */
+function emptyScoreHistories(): Record<string, Record<string, never>> {
+  return Object.fromEntries(SCORE_GAME_IDS.map((id) => [SCORE_HISTORY_FIELD[id], {}]));
 }
 
 function refs(userId: string) {
@@ -114,14 +119,14 @@ export async function resetGameUserMinigames(userId: string): Promise<ActionResu
 }
 
 /**
- * 오락실(도토리 피하기·달려라 밤콩) 오늘 도전 횟수 초기화 (게임 테스트용)
+ * 오락실 점수 게임 전체 오늘 도전 횟수 초기화 (게임 테스트용)
  * 진행 중으로 남은 게임 기록(activeScoreGame)도 함께 지움
  */
 export async function resetGameUserScorePlays(userId: string): Promise<ActionResult<GameUserPatch>> {
   return run(async () => {
     const { growth } = refs(userId);
     await commitExisting(() =>
-      growth.update({ acornPlayHistory: {}, dashPlayHistory: {}, activeScoreGame: FieldValue.delete() }),
+      growth.update({ ...emptyScoreHistories(), activeScoreGame: FieldValue.delete() }),
     );
     return {};
   });
@@ -140,8 +145,7 @@ export async function hardResetGameUser(userId: string): Promise<ActionResult<Ga
       gamePoints: 0,
       inventory: [],
       playedGamesTime: {},
-      acornPlayHistory: {},
-      dashPlayHistory: {}, // 기존엔 빠져 있어서 달려라 밤콩 횟수는 초기화되지 않았음
+      ...emptyScoreHistories(), // 점수 게임 전체 (예전엔 달려라 밤콩이 빠져 있었음)
       activeScoreGame: FieldValue.delete(),
       isEvolved: false,
       evolutionId: null,
