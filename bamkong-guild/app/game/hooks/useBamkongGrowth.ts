@@ -65,6 +65,7 @@ export function useBamkongGrowth() {
   });
   const [isEvolved, setIsEvolved] = useState(false);
   const [evolutionId, setEvolutionId] = useState<number | null>(null);
+  const [skinId, setSkinId] = useState<number | null>(null);
   const [acornPlays, setAcornPlays] = useState(0);
   const [dashPlays, setDashPlays] = useState(0);
 
@@ -80,6 +81,7 @@ export function useBamkongGrowth() {
     setInventory(s.inventory);
     setIsEvolved(s.isEvolved);
     setEvolutionId(s.evolutionId);
+    setSkinId(s.skinId);
     setPlayedGames(s.playedGames);
     setAcornPlays(s.scorePlays.acorn);
     setDashPlays(s.scorePlays.dash);
@@ -266,7 +268,7 @@ export function useBamkongGrowth() {
     gamePoints, inventory, buyItem,
     gainExp,
     playedGames, handleMinigamePlay,
-    saveEvolution, isEvolved, evolutionId,
+    saveEvolution, isEvolved, evolutionId, skinId,
     acornPlays, dashPlays, startScoreGame, finishScoreGame,
   };
 }

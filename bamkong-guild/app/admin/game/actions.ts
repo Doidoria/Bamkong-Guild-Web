@@ -95,8 +95,10 @@ export async function setGameUserLevel(
 
     const { growth } = refs(userId);
     // 진화 기준 레벨 미만이면 진화 상태도 함께 초기화
-    const update: { level: number; isEvolved?: false; evolutionId?: null } =
-      level < EVOLUTION_LEVEL ? { level, isEvolved: false, evolutionId: null } : { level };
+    const update: { level: number; isEvolved?: false; evolutionId?: null; equippedSkin?: FieldValue } =
+      level < EVOLUTION_LEVEL
+        ? { level, isEvolved: false, evolutionId: null, equippedSkin: FieldValue.delete() }
+        : { level };
 
     await commitExisting(() => growth.update(update));
     return { level };
@@ -143,6 +145,7 @@ export async function hardResetGameUser(userId: string): Promise<ActionResult<Ga
       activeScoreGame: FieldValue.delete(),
       isEvolved: false,
       evolutionId: null,
+      equippedSkin: FieldValue.delete(),
     });
     batch.delete(room); // 다음 입장 시 첫 방문 튜토리얼 발생
 
@@ -213,7 +216,10 @@ export async function adminResetSkins(userId: string): Promise<ActionResult<numb
     const evolutionId = (await growth.get()).get('evolutionId');
     if (typeof evolutionId !== 'number') throw new ValidationError('진화 전 계정은 외형을 초기화할 수 없습니다.');
 
-    await room.set({ unlockedSkins: [evolutionId], equippedSkin: evolutionId }, { merge: true });
+    const batch = getAdminDb().batch();
+    batch.set(room, { unlockedSkins: [evolutionId], equippedSkin: evolutionId }, { merge: true });
+    batch.update(growth, { equippedSkin: evolutionId });
+    await batch.commit();
     return evolutionId;
   });
 }

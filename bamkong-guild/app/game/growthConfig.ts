@@ -109,6 +109,8 @@ export interface GrowthSnapshot {
   inventory: string[];
   isEvolved: boolean;
   evolutionId: number | null;
+  /** 지금 입은 외형 번호 (옷장에서 고른 것, 없으면 처음 진화형). 진화 전이면 null */
+  skinId: number | null;
   playedGames: Record<DailyMinigameId, boolean>;
   scorePlays: Record<ScoreGameId, number>;
 }

@@ -96,6 +96,8 @@ interface GrowthState {
   inventory: string[];
   isEvolved: boolean;
   evolutionId: number | null;
+  /** 옷장에서 장착한 외형 (방 문서의 equippedSkin과 같은 값을 성장 문서에도 저장) */
+  equippedSkin: number | null;
   playedAt: Partial<Record<DailyMinigameId, number>>;
   scoreHistory: Record<ScoreGameId, PlayHistory>;
   activeScoreGame: { gameId: ScoreGameId; startedAt: number } | null;
@@ -136,6 +138,7 @@ function parseGrowth(data: DocumentData, now: number): GrowthState {
       : [],
     isEvolved: data.isEvolved === true,
     evolutionId: typeof data.evolutionId === 'number' ? data.evolutionId : null,
+    equippedSkin: typeof data.equippedSkin === 'number' ? data.equippedSkin : null,
     playedAt,
     scoreHistory: {
       acorn: parseHistory(data.acornPlayHistory),
@@ -165,6 +168,7 @@ function toSnapshot(s: GrowthState, now: number): GrowthSnapshot {
     inventory: [...s.inventory],
     isEvolved: s.isEvolved,
     evolutionId: s.evolutionId,
+    skinId: s.isEvolved ? (s.equippedSkin ?? s.evolutionId) : null,
     playedGames: {
       roulette: playedToday(s, 'roulette', now),
       dice: playedToday(s, 'dice', now),
@@ -514,10 +518,11 @@ export async function evolve(evolutionId: number): Promise<ActionResult<GrowthUp
       const skinId = `final-${evolutionId}`;
       s.isEvolved = true;
       s.evolutionId = evolutionId;
+      s.equippedSkin = evolutionId;
       if (!s.inventory.includes(skinId)) s.inventory.push(skinId);
 
       return {
-        patch: { isEvolved: true, evolutionId, inventory: FieldValue.arrayUnion(skinId) },
+        patch: { isEvolved: true, evolutionId, equippedSkin: evolutionId, inventory: FieldValue.arrayUnion(skinId) },
         room: { unlockedSkins: FieldValue.arrayUnion(evolutionId), equippedSkin: evolutionId },
         result: null,
       };

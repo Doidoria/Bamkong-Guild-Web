@@ -121,7 +121,7 @@ function drawGround(ctx: CanvasRenderingContext2D) {
 }
 
 export default function AcornDodgePage() {
-  const { startScoreGame, finishScoreGame, acornPlays, isLoading, isEvolved, evolutionId, user, reload } = useBamkongGrowth();
+  const { startScoreGame, finishScoreGame, acornPlays, isLoading, isEvolved, skinId, user, reload } = useBamkongGrowth();
   const MAX_PLAYS = SCORE_GAMES.acorn.dailyLimit;
   const playsLeft = Math.max(0, MAX_PLAYS - acornPlays);
 
@@ -169,7 +169,7 @@ export default function AcornDodgePage() {
     }
   };
 
-  const sprite = useSprite(isEvolved && evolutionId ? `/images/evolutions/final-${evolutionId}.png` : '/images/characters/level-10.png');
+  const sprite = useSprite(isEvolved && skinId ? `/images/evolutions/final-${skinId}.png` : '/images/characters/level-10.png');
 
   useEffect(() => {
     phaseRef.current = phase;

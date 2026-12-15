@@ -66,7 +66,7 @@ function stageOf(level: number) {
 export default function GamePage() {
   const {
     user, level, exp, maxExp, ap, MAX_AP, isLoading, loadError, reload, timeUntilNextAp,
-    gainExp, saveEvolution, isEvolved, evolutionId,
+    gainExp, saveEvolution, isEvolved, skinId,
   } = useBamkongGrowth();
 
   const [actionType, setActionType] = useState<ActionType>('none');
@@ -182,8 +182,8 @@ export default function GamePage() {
   const needsEvolution = level >= EVOLUTION_LEVEL && !isEvolved;
   const expPercent = isMaxLevel ? 100 : Math.min(100, (exp / maxExp) * 100);
   const stage = stageOf(displayLevel);
-  const characterSrc = isEvolved && evolutionId
-    ? `/images/evolutions/final-${evolutionId}.png`
+  const characterSrc = isEvolved && skinId
+    ? `/images/evolutions/final-${skinId}.png`
     : `/images/characters/level-${stage}.png`;
 
   return (

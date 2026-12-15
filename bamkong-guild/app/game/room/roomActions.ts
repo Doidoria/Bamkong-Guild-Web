@@ -54,10 +54,10 @@ function toLevel(value: unknown): number {
 /** 방 입장: 데이터 로드 + 보유 가구가 없으면(첫 방문·초기화 후) 랜덤 가구 1개 지급 */
 export async function loadRoom(): Promise<ActionResult<RoomData>> {
   return runMemberAction(async (member) => {
-    const { db, room } = refs(member.discordId);
+    const { db, room, growth } = refs(member.discordId);
 
     return db.runTransaction(async (tx) => {
-      const snap = await tx.get(room);
+      const [snap, growthSnap] = await tx.getAll(room, growth);
       const data = snap.data() ?? {};
       const result: RoomData = {
         ownedItems: toStringArray(data.ownedItems),
@@ -67,6 +67,15 @@ export async function loadRoom(): Promise<ActionResult<RoomData>> {
         equippedSkin: typeof data.equippedSkin === 'number' ? data.equippedSkin : null,
         firstBoxItemId: null,
       };
+
+      // 예전엔 장착 외형을 방 문서에만 저장해서 /game·미니게임에 반영되지 않았음 → 성장 문서와 맞춰 줌 (다를 때만 1회 쓰기)
+      if (
+        result.equippedSkin !== null &&
+        growthSnap.exists &&
+        growthSnap.get('equippedSkin') !== result.equippedSkin
+      ) {
+        tx.update(growth, { equippedSkin: result.equippedSkin });
+      }
 
       if (result.ownedItems.length === 0) {
         const item = pickRandom(INVENTORY_ITEMS);
@@ -150,6 +159,8 @@ export async function equipSkin(skinId: number): Promise<ActionResult<number>> {
         throw new ValidationError('아직 해금되지 않은 외형입니다.');
       }
       tx.set(room, { equippedSkin: skinId }, { merge: true });
+      // /game·미니게임은 성장 문서만 읽으므로 같이 저장
+      if (growthSnap.exists) tx.update(growth, { equippedSkin: skinId });
       return skinId;
     });
   }, 'room/equipSkin');

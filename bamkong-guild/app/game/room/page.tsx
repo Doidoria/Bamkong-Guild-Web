@@ -90,7 +90,7 @@ export default function BamkongRoomPage() {
   const [ownedItems, setOwnedItems] = useState<string[]>([]); // 보유한 가구 목록 상태
   const [rewardItem, setRewardItem] = useState<InventoryItem | null>(null);
   const [claimedLevelRewards, setClaimedLevelRewards] = useState<number[]>([]); // 이미 수령한 레벨 기록
-  const { user, level, isEvolved, evolutionId, gamePoints } = useBamkongGrowth();
+  const { user, level, isEvolved, evolutionId, skinId, gamePoints } = useBamkongGrowth();
 
   const [isWardrobeOpen, setIsWardrobeOpen] = useState(false);
   const [unlockedSkins, setUnlockedSkins] = useState<number[]>([]); 
@@ -104,9 +104,9 @@ export default function BamkongRoomPage() {
         prev.includes(evolutionId) ? prev : [...prev, evolutionId]
       );
       // 착용 중인 스킨이 없다면 내 기본 진화형으로 자동 장착
-      setCurrentSkin((prev) => prev === null ? evolutionId : prev);
+      setCurrentSkin((prev) => prev === null ? (skinId ?? evolutionId) : prev);
     }
-  }, [isEvolved, evolutionId]);
+  }, [isEvolved, evolutionId, skinId]);
 
   const [isAdmin, setIsAdmin] = useState(false);
   const [isClaiming, setIsClaiming] = useState(false);

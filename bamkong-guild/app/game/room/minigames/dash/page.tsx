@@ -202,7 +202,7 @@ function drawObstacle(ctx: CanvasRenderingContext2D, o: Obstacle, now: number) {
 }
 
 export default function BamkongDashPage() {
-  const { startScoreGame, finishScoreGame, dashPlays, isLoading, isEvolved, evolutionId, user, reload } = useBamkongGrowth();
+  const { startScoreGame, finishScoreGame, dashPlays, isLoading, isEvolved, skinId, user, reload } = useBamkongGrowth();
   const MAX_PLAYS = SCORE_GAMES.dash.dailyLimit;
   const playsLeft = Math.max(0, MAX_PLAYS - dashPlays);
 
@@ -249,7 +249,7 @@ export default function BamkongDashPage() {
     }
   };
 
-  const sprite = useSprite(isEvolved && evolutionId ? `/images/evolutions/final-${evolutionId}.png` : '/images/characters/level-10.png');
+  const sprite = useSprite(isEvolved && skinId ? `/images/evolutions/final-${skinId}.png` : '/images/characters/level-10.png');
 
   useEffect(() => {
     phaseRef.current = phase;
