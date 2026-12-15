@@ -4,13 +4,13 @@ import { useEffect, useRef, useState } from 'react';
 import { Footprints, Gauge } from 'lucide-react';
 import { toast } from 'sonner';
 import { useBamkongGrowth } from '@/app/game/hooks/useBamkongGrowth';
-import { SCORE_GAMES } from '@/app/game/growthConfig';
+import { SCORE_GAMES, auraTierFor, scoreDailyLimit } from '@/app/game/growthConfig';
 import { getIsAdmin } from '@/app/game/actions';
 import { resetGameUserScorePlays } from '@/app/admin/game/actions';
 import GameShell, { PANEL } from '@/app/game/components/GameShell';
 import {
   ArcadeFrame, COUNTDOWN_FROM, FRAME_MS, MAX_DT,
-  setupHiDpiCanvas, useArcadeBanner, useBestRecord, useSprite,
+  drawCharacterAura, setupHiDpiCanvas, useArcadeBanner, useBestRecord, useSprite,
   type ArcadePhase, type ArcadeResult,
 } from '../arcadeKit';
 
@@ -202,8 +202,9 @@ function drawObstacle(ctx: CanvasRenderingContext2D, o: Obstacle, now: number) {
 }
 
 export default function BamkongDashPage() {
-  const { startScoreGame, finishScoreGame, dashPlays, isLoading, isEvolved, skinId, user, reload } = useBamkongGrowth();
-  const MAX_PLAYS = SCORE_GAMES.dash.dailyLimit;
+  const { startScoreGame, finishScoreGame, dashPlays, isLoading, isEvolved, skinId, user, reload, level } = useBamkongGrowth();
+  const MAX_PLAYS = scoreDailyLimit('dash', level);
+  const aura = auraTierFor(level);
   const playsLeft = Math.max(0, MAX_PLAYS - dashPlays);
 
   const [phase, setPhase] = useState<ArcadePhase>('READY');
@@ -436,6 +437,9 @@ export default function BamkongDashPage() {
       const sx = 1 + s.squash * 0.15;
       const sy = 1 - s.squash * 0.15;
       const img = sprite.current;
+      const auraX = PLAYER_X + PLAYER_SIZE / 2;
+      const auraY = s.y + PLAYER_SIZE / 2 + runBob + idleBob;
+      drawCharacterAura(ctx, auraX, auraY, PLAYER_SIZE, aura, now, 'back');
       ctx.save();
       ctx.translate(PLAYER_X + PLAYER_SIZE / 2, s.y + PLAYER_SIZE + runBob + idleBob);
       ctx.rotate(rot);
@@ -448,6 +452,7 @@ export default function BamkongDashPage() {
         ctx.fill();
       }
       ctx.restore();
+      drawCharacterAura(ctx, auraX, auraY, PLAYER_SIZE, aura, now, 'front');
 
       // 장애물 이동·충돌
       const px = PLAYER_X + HITBOX_SHRINK;
@@ -491,7 +496,7 @@ export default function BamkongDashPage() {
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [sprite, isLoading]);
+  }, [sprite, isLoading, aura]);
 
   const startGame = async () => {
     if (isStarting) return;

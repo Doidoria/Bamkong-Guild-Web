@@ -15,7 +15,7 @@ import {
   resetGameUserScorePlays,
   setGameUserLevel,
 } from './actions';
-import { MAX_AP, MAX_LEVEL, MIN_LEVEL, type BamkongUser, type GameUserPatch } from './types';
+import { MAX_LEVEL, MIN_LEVEL, maxApFor, type BamkongUser, type GameUserPatch } from './types';
 
 const ITEMS_PER_PAGE = 10;
 
@@ -269,12 +269,21 @@ export default function AdminGameDashboard() {
                     <tr key={user.id} className="hover:bg-amber-50/30 transition-colors group">
                       <td className="p-4 sm:p-5 font-bold text-stone-800 whitespace-nowrap">
                         {user.guildNickname || user.name || user.globalName || '알 수 없음'}
+                        {user.level >= MAX_LEVEL && (
+                          <span
+                            className="ml-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-800 text-[11px] font-black align-middle"
+                            title="디스코드 역할 수동 지급 대상"
+                          >
+                            👑 Lv.{MAX_LEVEL}
+                            {user.masterAt && ` · ${new Date(user.masterAt).toLocaleDateString('ko-KR')}`}
+                          </span>
+                        )}
                       </td>
                       <td className="p-4 sm:p-5 text-center whitespace-nowrap">
                         <span className="text-amber-600 font-black">Lv.{user.level}</span> <span className="text-xs text-stone-400">({user.exp}%)</span>
                       </td>
                       <td className="p-4 sm:p-5 text-center font-bold whitespace-nowrap">
-                        {user.ap} <span className="text-xs text-stone-400">/ {MAX_AP}</span>
+                        {user.ap} <span className="text-xs text-stone-400">/ {maxApFor(user.level)}</span>
                       </td>
                       <td className="p-4 sm:p-5 flex justify-end gap-1.5 sm:gap-2">
                         <button onClick={() => handleFillAp(user.id)} className="p-2 bg-blue-50 text-blue-600 hover:bg-blue-100 rounded-lg shadow-sm tooltip transition-colors" title="AP 풀충전">

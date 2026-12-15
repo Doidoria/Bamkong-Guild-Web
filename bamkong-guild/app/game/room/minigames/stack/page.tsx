@@ -4,13 +4,13 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { Layers } from 'lucide-react';
 import { toast } from 'sonner';
 import { useBamkongGrowth } from '@/app/game/hooks/useBamkongGrowth';
-import { SCORE_GAMES } from '@/app/game/growthConfig';
+import { SCORE_GAMES, auraTierFor, scoreDailyLimit } from '@/app/game/growthConfig';
 import { getIsAdmin } from '@/app/game/actions';
 import { resetGameUserScorePlays } from '@/app/admin/game/actions';
 import GameShell, { PANEL } from '@/app/game/components/GameShell';
 import {
   ArcadeFrame, COUNTDOWN_FROM, FRAME_MS, MAX_DT,
-  setupHiDpiCanvas, useArcadeBanner, useBestRecord, useSprite,
+  drawCharacterAura, setupHiDpiCanvas, useArcadeBanner, useBestRecord, useSprite,
   type ArcadePhase, type ArcadeResult,
 } from '../arcadeKit';
 
@@ -129,8 +129,9 @@ function drawCloud(ctx: CanvasRenderingContext2D, x: number, y: number, s: numbe
 }
 
 export default function AcornStackPage() {
-  const { startScoreGame, finishScoreGame, scorePlays, isLoading, isEvolved, skinId, user, reload } = useBamkongGrowth();
-  const MAX_PLAYS = SCORE_GAMES.stack.dailyLimit;
+  const { startScoreGame, finishScoreGame, scorePlays, isLoading, isEvolved, skinId, user, reload, level } = useBamkongGrowth();
+  const MAX_PLAYS = scoreDailyLimit('stack', level);
+  const aura = auraTierFor(level);
   const playsLeft = Math.max(0, MAX_PLAYS - scorePlays.stack);
 
   const [phase, setPhase] = useState<ArcadePhase>('READY');
@@ -408,6 +409,7 @@ export default function AcornStackPage() {
       // 밤콩이
       const img = sprite.current;
       const drawChar = (x: number, y: number, rot: number) => {
+        drawCharacterAura(ctx, x, y + CHAR_SIZE / 2, CHAR_SIZE, aura, now, 'back');
         ctx.save();
         ctx.translate(x, y + CHAR_SIZE / 2);
         ctx.rotate(rot);
@@ -419,6 +421,7 @@ export default function AcornStackPage() {
           ctx.fill();
         }
         ctx.restore();
+        drawCharacterAura(ctx, x, y + CHAR_SIZE / 2, CHAR_SIZE, aura, now, 'front');
       };
 
       if (s.falling) {
@@ -465,7 +468,7 @@ export default function AcornStackPage() {
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [sprite, isLoading]);
+  }, [sprite, isLoading, aura]);
 
   const startGame = async () => {
     if (isStarting) return;

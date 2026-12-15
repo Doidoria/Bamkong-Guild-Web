@@ -2,6 +2,8 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { auraTierFor, formatLevel } from '../../growthConfig';
+import { CharacterAura } from '../../components/PerkDecor';
 import {
   GRID_SIZE,
   STAGE_W,
@@ -17,6 +19,14 @@ import {
 const SPEED = 3;
 const START = { x: 7.5, y: 4.5 };
 const CHARACTER_WIDTH = 128; // 1920px 기준
+/** 발자국 (Lv.290 무지개 오라): 이 거리(칸)마다 하나, 최대 개수 */
+const FOOTPRINT_STEP = 0.45;
+const MAX_FOOTPRINTS = 14;
+
+interface Footprint extends Point {
+  id: number;
+  flip: boolean;
+}
 
 export interface WalkTarget extends Point {
   /** 같은 곳을 다시 눌러도 이동하도록 바뀌는 값 */
@@ -50,6 +60,11 @@ export default function RoamingCharacter({
   const [isFlipped, setIsFlipped] = useState(false);
   const [isWalking, setIsWalking] = useState(false);
   const [speech, setSpeech] = useState<string | null>(null);
+  const [footprints, setFootprints] = useState<Footprint[]>([]);
+  const showFootprints = auraTierFor(level) >= 3;
+  const showFootprintsRef = useRef(showFootprints);
+  const lastFootRef = useRef<Point>(position);
+  const footIdRef = useRef(0);
 
   const posRef = useRef(position);
   const placedRef = useRef(placedItems);
@@ -63,6 +78,10 @@ export default function RoamingCharacter({
   useEffect(() => {
     placedRef.current = placedItems;
   }, [placedItems]);
+
+  useEffect(() => {
+    showFootprintsRef.current = showFootprints;
+  }, [showFootprints]);
 
   // 이동 루프: 키를 누르고 있거나 목표 지점이 있을 때만 돈다 (가만히 있을 땐 리렌더 없음)
   useEffect(() => {
@@ -120,6 +139,14 @@ export default function RoamingCharacter({
         setIsWalking(true);
         const screenDx = toScreen(next.x, next.y).x - toScreen(prev.x, prev.y).x;
         if (Math.abs(screenDx) > 0.01) setIsFlipped(screenDx < 0);
+
+        // 발자국: 일정 거리마다 하나씩 (setState 횟수를 줄이려고 매 프레임이 아니라 거리 기준)
+        const lastFoot = lastFootRef.current;
+        if (showFootprintsRef.current && Math.hypot(next.x - lastFoot.x, next.y - lastFoot.y) >= FOOTPRINT_STEP) {
+          lastFootRef.current = next;
+          const id = ++footIdRef.current;
+          setFootprints((list) => [...list.slice(-(MAX_FOOTPRINTS - 1)), { id, x: next.x, y: next.y, flip: id % 2 === 0 }]);
+        }
       } else {
         targetRef.current = null; // 탭 이동 중 막히면 멈춤
       }
@@ -185,6 +212,21 @@ export default function RoamingCharacter({
   const anchor = toPercent(toScreen(position.x, position.y));
 
   return (
+    <>
+    {showFootprints &&
+      footprints.map((f) => {
+        const p = toPercent(toScreen(f.x, f.y));
+        return (
+          <span
+            key={f.id}
+            aria-hidden
+            className="absolute pointer-events-none animate-footprint text-[clamp(8px,1vw,16px)]"
+            style={{ left: `${p.left}%`, top: `${p.top}%`, zIndex: 25, rotate: f.flip ? '12deg' : '-12deg', filter: `hue-rotate(${(f.id * 40) % 360}deg)` }}
+          >
+            🐾
+          </span>
+        );
+      })}
     <div
       className="absolute"
       style={{
@@ -211,9 +253,10 @@ export default function RoamingCharacter({
         )}
 
         <span className="absolute -top-4 left-1/2 -translate-x-1/2 z-40 bg-gradient-to-r from-amber-400 to-orange-400 text-white text-[10px] font-black px-2.5 py-0.5 rounded-full shadow-md border-2 border-white pointer-events-none whitespace-nowrap">
-          Lv.{level}
+          {formatLevel(level)}
         </span>
 
+        <CharacterAura level={level}>
         <span className={`block ${isFlipped ? '-scale-x-100' : ''}`}>
           <img
             src={characterSrc}
@@ -225,7 +268,9 @@ export default function RoamingCharacter({
             onError={(e) => { e.currentTarget.style.display = 'none'; }}
           />
         </span>
+        </CharacterAura>
       </button>
     </div>
+    </>
   );
 }

@@ -4,13 +4,13 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { Timer, Gauge } from 'lucide-react';
 import { toast } from 'sonner';
 import { useBamkongGrowth } from '@/app/game/hooks/useBamkongGrowth';
-import { SCORE_GAMES } from '@/app/game/growthConfig';
+import { SCORE_GAMES, auraTierFor, scoreDailyLimit } from '@/app/game/growthConfig';
 import { getIsAdmin } from '@/app/game/actions';
 import { resetGameUserScorePlays } from '@/app/admin/game/actions';
 import GameShell, { PANEL } from '@/app/game/components/GameShell';
 import {
   ArcadeFrame, COUNTDOWN_FROM, FRAME_MS, MAX_DT,
-  setupHiDpiCanvas, useArcadeBanner, useBestRecord, useSprite,
+  drawCharacterAura, setupHiDpiCanvas, useArcadeBanner, useBestRecord, useSprite,
   type ArcadePhase, type ArcadeResult,
 } from '../arcadeKit';
 
@@ -121,8 +121,9 @@ function drawGround(ctx: CanvasRenderingContext2D) {
 }
 
 export default function AcornDodgePage() {
-  const { startScoreGame, finishScoreGame, acornPlays, isLoading, isEvolved, skinId, user, reload } = useBamkongGrowth();
-  const MAX_PLAYS = SCORE_GAMES.acorn.dailyLimit;
+  const { startScoreGame, finishScoreGame, acornPlays, isLoading, isEvolved, skinId, user, reload, level } = useBamkongGrowth();
+  const MAX_PLAYS = scoreDailyLimit('acorn', level);
+  const aura = auraTierFor(level);
   const playsLeft = Math.max(0, MAX_PLAYS - acornPlays);
 
   const [phase, setPhase] = useState<ArcadePhase>('READY');
@@ -354,6 +355,9 @@ export default function AcornDodgePage() {
       const tilt = playing ? Math.max(-0.25, Math.min(0.25, (s.targetX - s.x) * 0.006)) : 0;
       const bob = playing ? 0 : Math.sin(now / 300) * 3;
       const img = sprite.current;
+      const auraX = s.x + PLAYER_SIZE / 2;
+      const auraY = PLAYER_Y + PLAYER_SIZE / 2 + bob;
+      drawCharacterAura(ctx, auraX, auraY, PLAYER_SIZE, aura, now, 'back');
       ctx.save();
       ctx.translate(s.x + PLAYER_SIZE / 2, PLAYER_Y + PLAYER_SIZE / 2 + bob);
       ctx.rotate(tilt);
@@ -365,6 +369,7 @@ export default function AcornDodgePage() {
         ctx.fill();
       }
       ctx.restore();
+      drawCharacterAura(ctx, auraX, auraY, PLAYER_SIZE, aura, now, 'front');
 
       // 도토리 이동·충돌
       const windVx = playing && evActive && ev.type === 'wind' ? ev.dir * (2 + t * 0.015) : 0;
@@ -431,7 +436,7 @@ export default function AcornDodgePage() {
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [sprite, isLoading]);
+  }, [sprite, isLoading, aura]);
 
   const startGame = async () => {
     if (isStarting) return;

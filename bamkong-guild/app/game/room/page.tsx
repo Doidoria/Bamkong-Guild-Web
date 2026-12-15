@@ -3,7 +3,9 @@
 
 import { useState, useEffect, useRef, useMemo, useCallback, type PointerEvent as ReactPointerEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, Save, Box, ChevronUp, ChevronDown, Package, Lock, Store, Hand, RotateCw, Archive } from 'lucide-react';
+import { ArrowLeft, Save, Box, ChevronUp, ChevronDown, Package, Lock, Store, Hand, RotateCw, Archive, Sparkles } from 'lucide-react';
+import { BOX_LEVEL_END, BOX_LEVEL_START, ROOM_EFFECTS, canUseRoomEffect, type RoomEffectId } from '../growthConfig';
+import RoomEffectLayer from './components/RoomEffectLayer';
 import { useBamkongGrowth } from '../hooks/useBamkongGrowth';
 import { INVENTORY_ITEMS, findInventoryItem, type InventoryItem } from './constants/inventory';
 import {
@@ -34,7 +36,7 @@ import {
   resetGameUserMinigames,
   resetGameUserScorePlays,
 } from '@/app/admin/game/actions';
-import { claimLevelReward, equipSkin, loadRoom, saveRoomLayout } from './roomActions';
+import { claimLevelReward, equipSkin, loadRoom, saveRoomLayout, setRoomEffect } from './roomActions';
 import Link from 'next/link';
 import IsometricItem, { type ItemKeyAction } from './components/IsometricItem';
 import RoamingCharacter, { type WalkTarget } from './components/RoamingCharacter';
@@ -80,6 +82,8 @@ export default function BamkongRoomPage() {
   const [placedItems, setPlacedItems] = useState<RoomItemPosition[]>([]);
   const [savedKey, setSavedKey] = useState('[]'); // 마지막으로 저장된 배치 (변경 여부 표시용)
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [roomEffect, setRoomEffectState] = useState<RoomEffectId>('none');
+  const [isChangingEffect, setIsChangingEffect] = useState(false);
   const [drag, setDrag] = useState<DragState | null>(null);
   const [walkTarget, setWalkTarget] = useState<WalkTarget | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -149,6 +153,7 @@ export default function BamkongRoomPage() {
         setSavedKey(layoutKey(room.placedItems));
         if (room.unlockedSkins.length > 0) setUnlockedSkins(room.unlockedSkins);
         if (room.equippedSkin !== null) setCurrentSkin(room.equippedSkin);
+        setRoomEffectState(room.roomEffect);
 
         if (room.firstBoxItemId) {
           const item = findItem(room.firstBoxItemId);
@@ -167,10 +172,30 @@ export default function BamkongRoomPage() {
     };
   }, [user?.id]);
 
+  // 방 효과: 열린 효과만 순서대로 돌아가며 선택 (초월 보상 Lv.250 별빛 / Lv.280 눈)
+  const unlockedEffects = ROOM_EFFECTS.filter((e) => canUseRoomEffect(level, e.id));
+  const cycleRoomEffect = async () => {
+    if (isChangingEffect || unlockedEffects.length < 2) return;
+    const idx = unlockedEffects.findIndex((e) => e.id === roomEffect);
+    const next = unlockedEffects[(idx + 1) % unlockedEffects.length].id;
+    const prev = roomEffect;
+    setRoomEffectState(next); // 바로 보여주고 실패하면 되돌림
+    setIsChangingEffect(true);
+    try {
+      const result = await setRoomEffect(next);
+      if (!result.ok) {
+        setRoomEffectState(prev);
+        toast.error(result.message);
+      }
+    } finally {
+      setIsChangingEffect(false);
+    }
+  };
+
   // 받을 수 있는 레벨 보상 (버튼 표시용, 실제 판정은 서버)
   const pendingMilestones = useMemo(() => {
     const milestones: number[] = [];
-    for (let i = 110; i <= Math.min(level, 200); i += 10) {
+    for (let i = BOX_LEVEL_START; i <= Math.min(level, BOX_LEVEL_END); i += 10) {
       if (!claimedLevelRewards.includes(i)) milestones.push(i);
     }
     return milestones;
@@ -472,6 +497,17 @@ export default function BamkongRoomPage() {
             <Store className="w-4 h-4" aria-hidden />
             포인트 상점
           </Link>
+          {unlockedEffects.length > 1 && (
+            <button
+              onClick={cycleRoomEffect}
+              disabled={isChangingEffect}
+              aria-label={`방 효과 바꾸기 (지금: ${ROOM_EFFECTS.find((e) => e.id === roomEffect)?.name})`}
+              className={`${ROOM_BUTTON} bg-gradient-to-b from-indigo-400 to-violet-600 border-indigo-900/80 text-white`}
+            >
+              <Sparkles className="w-4 h-4" aria-hidden />
+              {ROOM_EFFECTS.find((e) => e.id === roomEffect)?.name}
+            </button>
+          )}
 
           <AnimatePresence>
             {pendingMilestones.length > 0 && (
@@ -543,6 +579,7 @@ export default function BamkongRoomPage() {
               className={`absolute inset-0 bg-indigo-950/50 mix-blend-multiply pointer-events-none transition-opacity duration-1000 ${isNight ? 'opacity-100' : 'opacity-0'}`}
               style={{ zIndex: Z.night }}
             />
+            <RoomEffectLayer effect={roomEffect} />
 
             {/* 배치 가이드: 드래그 중엔 바닥 칸 + 놓일 자리, 선택만 했을 땐 차지한 칸 */}
             {guideItem && guidePos && (
@@ -702,7 +739,7 @@ export default function BamkongRoomPage() {
                       {isPlaced && (
                         <span className="absolute top-1.5 right-1.5 bg-amber-500 text-white text-[10px] font-black px-1.5 py-0.5 rounded-full">배치됨</span>
                       )}
-                      <img src={item.src} alt="" className="w-12 h-12 object-contain drop-shadow-[0_4px_4px_rgba(92,58,22,0.25)] group-hover:scale-110 transition-transform" />
+                      <img src={item.src} alt="" style={item.filter ? { filter: item.filter } : undefined} className="w-12 h-12 object-contain drop-shadow-[0_4px_4px_rgba(92,58,22,0.25)] group-hover:scale-110 transition-transform" />
                       <span className={`text-[11px] sm:text-xs font-black text-center break-keep px-2 leading-tight ${isPlaced ? 'text-amber-800' : 'text-[#5c3a16]'}`}>
                         {item.name}
                       </span>

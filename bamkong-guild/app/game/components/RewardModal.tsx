@@ -3,7 +3,7 @@
 import { motion } from 'framer-motion';
 import { Gift, Check, Lock, Crown } from 'lucide-react';
 import GameModal from './GameModal';
-import { EVOLUTION_LEVEL, MAX_LEVEL } from '../growthConfig';
+import { EVOLUTION_LEVEL, LEVEL_PERKS, MAX_LEVEL, TRANSCEND_LEVEL } from '../growthConfig';
 
 interface RewardModalProps {
   isOpen: boolean;
@@ -30,9 +30,9 @@ const MILESTONES: readonly Milestone[] = [
     tone: { done: 'from-amber-50 to-orange-50 border-amber-300', icon: 'from-amber-300 to-orange-500 shadow-[0_3px_0_#b45309]', text: 'text-amber-700' },
   },
   {
-    level: MAX_LEVEL,
+    level: TRANSCEND_LEVEL,
     title: '5,000원 상품권 + 밤콩마스터 칭호',
-    desc: '만렙 달성의 영광스러운 증표!',
+    desc: '초월 구간 입성의 영광스러운 증표!',
     hiddenUntil: EVOLUTION_LEVEL,
     Icon: Crown,
     tone: { done: 'from-violet-50 to-fuchsia-50 border-violet-300', icon: 'from-violet-400 to-fuchsia-500 shadow-[0_3px_0_#7e22ce]', text: 'text-violet-700' },
@@ -40,9 +40,13 @@ const MILESTONES: readonly Milestone[] = [
 ];
 
 export default function RewardModal({ isOpen, onClose, level }: RewardModalProps) {
-  const next = MILESTONES.find((m) => level < m.level);
-  const prevLevel = next ? (MILESTONES[MILESTONES.indexOf(next) - 1]?.level ?? 0) : MAX_LEVEL;
+  // 다음 목표: 상품권 마일스톤(100·200) → 초월 보상(210~300)
+  const goals = [...MILESTONES.map((m) => m.level), ...LEVEL_PERKS.map((p) => p.level)].sort((a, b) => a - b);
+  const nextLevel = goals.find((lv) => level < lv);
+  const next = nextLevel !== undefined ? { level: nextLevel } : undefined;
+  const prevLevel = next ? ([...goals].reverse().find((lv) => lv <= level) ?? 0) : MAX_LEVEL;
   const progress = next ? Math.min(100, ((level - prevLevel) / (next.level - prevLevel)) * 100) : 100;
+  const showPerks = level >= EVOLUTION_LEVEL;
 
   return (
     <GameModal
@@ -129,6 +133,40 @@ export default function RewardModal({ isOpen, onClose, level }: RewardModalProps
             );
           })}
         </ol>
+
+        {/* 초월 보상 (Lv.210 ~ 300) */}
+        <section aria-label="초월 보상" className="rounded-2xl border border-violet-200 bg-gradient-to-b from-violet-50/80 to-fuchsia-50/40 p-3 sm:p-4">
+          <h3 className="flex items-center gap-1.5 font-black text-violet-800 text-sm sm:text-base">
+            <Crown className="w-4 h-4" aria-hidden /> 초월 보상 · Lv.{TRANSCEND_LEVEL + 10}~{MAX_LEVEL}
+          </h3>
+          {showPerks ? (
+            <ul className="mt-2.5 grid gap-1.5">
+              {LEVEL_PERKS.map((p) => {
+                const done = level >= p.level;
+                return (
+                  <li
+                    key={p.id}
+                    className={`flex items-start gap-2.5 rounded-xl px-2.5 py-2 border ${
+                      done ? 'bg-white border-violet-300' : 'bg-white/60 border-dashed border-violet-200'
+                    }`}
+                  >
+                    <span className={`text-xl leading-none mt-0.5 ${done ? '' : 'grayscale opacity-60'}`} aria-hidden>{p.emoji}</span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[11px] font-black text-violet-600">
+                        Lv.{p.level} {done && <span className="text-emerald-600">· 획득 완료</span>}
+                      </p>
+                      <p className="font-black text-[13px] sm:text-sm leading-snug">{p.name}</p>
+                      <p className="text-[11px] font-bold text-[#8a6a45] break-keep">{p.desc}</p>
+                    </div>
+                    {done && <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-1" strokeWidth={3} aria-hidden />}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="mt-2 text-xs font-bold text-[#8a6a45] break-keep">Lv.{EVOLUTION_LEVEL} 달성 시 공개돼요. 🔒</p>
+          )}
+        </section>
       </div>
     </GameModal>
   );

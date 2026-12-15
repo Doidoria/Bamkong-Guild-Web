@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject, type HTMLA
 import { motion, AnimatePresence } from 'framer-motion';
 import { Play, RotateCcw, Trophy, Loader2, Ticket, ShieldAlert } from 'lucide-react';
 import GameShell, { PANEL, PILL } from '@/app/game/components/GameShell';
+import type { AuraTier } from '@/app/game/growthConfig';
 
 export type ArcadePhase = 'READY' | 'COUNTDOWN' | 'PLAYING' | 'GAMEOVER';
 
@@ -25,6 +26,79 @@ export function setupHiDpiCanvas(canvas: HTMLCanvasElement | null, width: number
   canvas.height = height * dpr;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   return ctx;
+}
+
+/**
+ * 초월 보상 오라를 캔버스에 그림 (Lv.220 반딧불 / 250 별빛 / 290 무지개)
+ * back: 캐릭터 뒤(무지개 고리), front: 캐릭터 앞(반딧불·반짝이). 캐릭터를 그리기 전·후에 각각 호출
+ */
+export function drawCharacterAura(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  size: number,
+  tier: AuraTier,
+  now: number,
+  layer: 'back' | 'front',
+) {
+  if (tier === 0) return;
+  ctx.save();
+  if (layer === 'back') {
+    if (tier >= 3) {
+      const hue = (now / 12) % 360;
+      const g = ctx.createRadialGradient(cx, cy, size * 0.25, cx, cy, size * 0.75);
+      g.addColorStop(0, `hsla(${hue},90%,70%,0)`);
+      g.addColorStop(0.7, `hsla(${(hue + 60) % 360},90%,70%,0.35)`);
+      g.addColorStop(1, `hsla(${(hue + 120) % 360},90%,70%,0)`);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(cx, cy, size * 0.75, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+    return;
+  }
+
+  // 반딧불: 캐릭터 주변을 천천히 맴돎
+  for (let i = 0; i < 5; i++) {
+    const a = now / 1400 + (i / 5) * Math.PI * 2;
+    const r = size * (0.55 + 0.08 * Math.sin(now / 500 + i));
+    const x = cx + Math.cos(a) * r;
+    const y = cy + Math.sin(a) * r * 0.6 - size * 0.05;
+    const glow = ctx.createRadialGradient(x, y, 0, x, y, 7);
+    const color = tier >= 3 ? `hsla(${(now / 10 + i * 70) % 360},95%,70%,` : 'rgba(255,230,120,';
+    glow.addColorStop(0, `${color}0.95)`);
+    glow.addColorStop(1, `${color}0)`);
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(x, y, 7, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 별빛: 몸 위에서 반짝이는 십자 별
+  if (tier >= 2) {
+    ctx.fillStyle = '#fffbe6';
+    for (let i = 0; i < 4; i++) {
+      const tw = (Math.sin(now / 260 + i * 1.7) + 1) / 2;
+      if (tw < 0.35) continue;
+      const x = cx + Math.cos(i * 1.9) * size * 0.32;
+      const y = cy + Math.sin(i * 2.3) * size * 0.32;
+      const r = 2 + tw * 4;
+      ctx.globalAlpha = tw;
+      ctx.beginPath();
+      ctx.moveTo(x, y - r);
+      ctx.lineTo(x + r * 0.3, y - r * 0.3);
+      ctx.lineTo(x + r, y);
+      ctx.lineTo(x + r * 0.3, y + r * 0.3);
+      ctx.lineTo(x, y + r);
+      ctx.lineTo(x - r * 0.3, y + r * 0.3);
+      ctx.lineTo(x - r, y);
+      ctx.lineTo(x - r * 0.3, y - r * 0.3);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  ctx.restore();
 }
 
 /** 캔버스에 그릴 이미지를 한 번만 로드 */

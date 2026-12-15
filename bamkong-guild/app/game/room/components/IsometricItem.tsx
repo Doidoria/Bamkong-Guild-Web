@@ -112,6 +112,8 @@ export default function IsometricItem({
       }}
     >
       <div
+        // 한정판 에디션은 같은 이미지에 색만 바꿈 — img의 그림자·선택 효과(filter)와 겹치지 않게 감싼 요소에 적용
+        style={item.filter ? { filter: item.filter } : undefined}
         className={`transition-transform duration-150 ${isDragging ? 'scale-105 -translate-y-1' : ''} ${
           isSelected && !isDragging ? 'group-focus-visible:scale-105' : ''
         }`}

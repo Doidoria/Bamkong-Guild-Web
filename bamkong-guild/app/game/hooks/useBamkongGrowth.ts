@@ -17,6 +17,7 @@ import {
   GROWTH_ACTIONS,
   MAX_AP,
   MAX_LEVEL,
+  maxApFor,
   getMaxExp,
   type DailyMinigameId,
   type GrowthActionId,
@@ -74,6 +75,8 @@ export function useBamkongGrowth() {
   const dashPlays = scorePlays.dash;
 
   const maxExp = getMaxExp(level);
+  /** 레벨에 따른 최대 행동력 (Lv.270부터 확장) — 화면에서는 기존 이름 MAX_AP로 제공 */
+  const maxAp = maxApFor(level);
   const lastActionRef = useRef<number>(Date.now());
   const pendingRef = useRef(false); // 연속 클릭 시 중복 요청 방지 (정합성은 서버 트랜잭션이 보장)
 
@@ -120,7 +123,7 @@ export function useBamkongGrowth() {
 
   // AP 회복 타이머 (표시용, 실제 회복은 서버가 액션마다 다시 계산)
   useEffect(() => {
-    if (ap >= MAX_AP || isLoading) {
+    if (ap >= maxAp || isLoading) {
       setTimeUntilNextAp(0);
       return;
     }
@@ -130,7 +133,7 @@ export function useBamkongGrowth() {
       if (diff >= AP_RECHARGE_MS) {
         const recharged = Math.floor(diff / AP_RECHARGE_MS);
         lastActionRef.current += recharged * AP_RECHARGE_MS;
-        setAp((prev) => Math.min(MAX_AP, prev + recharged));
+        setAp((prev) => Math.min(maxAp, prev + recharged));
         return;
       }
       setTimeUntilNextAp(Math.ceil((AP_RECHARGE_MS - diff) / 1000));
@@ -138,7 +141,7 @@ export function useBamkongGrowth() {
     tick();
     const intervalId = setInterval(tick, 1000);
     return () => clearInterval(intervalId);
-  }, [ap, isLoading]);
+  }, [ap, maxAp, isLoading]);
 
   /** 서버 액션 실행 → 성공 시 최신 상태 반영 (apply=false면 반영은 호출한 쪽에서) */
   const runMutation = useCallback(
@@ -198,7 +201,7 @@ export function useBamkongGrowth() {
         nextLevel = Math.min(MAX_LEVEL, level + 1);
         nextExp = nextLevel === MAX_LEVEL ? 0 : nextExp - maxExpNow;
       }
-      if (ap >= MAX_AP) lastActionRef.current = Date.now();
+      if (ap >= maxAp) lastActionRef.current = Date.now();
       setAp(ap - cost);
       setExp(nextExp);
       setLevel(nextLevel);
@@ -222,7 +225,7 @@ export function useBamkongGrowth() {
 
       return true;
     },
-    [user, level, exp, ap, isEvolved, settleGrowth],
+    [user, level, exp, ap, maxAp, isEvolved, settleGrowth],
   );
 
   const handleMinigamePlay = useCallback(
@@ -267,7 +270,7 @@ export function useBamkongGrowth() {
   );
 
   return {
-    user, level, exp, maxExp, ap, MAX_AP, isLoading, loadError, reload, timeUntilNextAp,
+    user, level, exp, maxExp, ap, MAX_AP: maxAp, isLoading, loadError, reload, timeUntilNextAp,
     gamePoints, inventory, buyItem,
     gainExp,
     playedGames, handleMinigamePlay,

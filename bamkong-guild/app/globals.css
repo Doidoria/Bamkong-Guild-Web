@@ -131,3 +131,42 @@ body {
   .animate-marquee { animation: none; }
   .animate-gradient { animation: none; }
 }
+/* ───── 초월 보상 효과 (오라·방 효과) — transform/opacity만 사용 ───── */
+@theme {
+  --animate-aura-orbit: aura-orbit 6s linear infinite;
+  --animate-aura-twinkle: aura-twinkle 1.6s ease-in-out infinite;
+  --animate-aura-spin: aura-spin 8s linear infinite;
+  --animate-room-snow: room-snow 9s linear infinite;
+  --animate-footprint: footprint 1.4s ease-out forwards;
+
+  @keyframes aura-orbit {
+    to { transform: rotate(360deg); }
+  }
+  @keyframes aura-twinkle {
+    0%, 100% { opacity: 0; transform: scale(0.4) rotate(0deg); }
+    50% { opacity: 1; transform: scale(1) rotate(45deg); }
+  }
+  @keyframes aura-spin {
+    to { transform: rotate(360deg); }
+  }
+  @keyframes room-snow {
+    from { transform: translate3d(0, -10%, 0); opacity: 0; }
+    10% { opacity: 0.9; }
+    90% { opacity: 0.9; }
+    /* 방 효과 레이어가 container-type: size라 cqh = 레이어 높이 */
+    to { transform: translate3d(var(--drift, 20px), 105cqh, 0); opacity: 0; }
+  }
+  @keyframes footprint {
+    from { opacity: 0.8; transform: translate(-50%, -50%) scale(1); }
+    to { opacity: 0; transform: translate(-50%, -50%) scale(0.6); }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-aura-orbit,
+  .animate-aura-twinkle,
+  .animate-aura-spin,
+  .animate-room-snow {
+    animation: none;
+  }
+}

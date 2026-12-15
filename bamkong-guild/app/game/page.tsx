@@ -15,7 +15,21 @@ import RewardModal from './components/RewardModal';
 import EvolutionModal from './components/EvolutionModal';
 import GameShell, { PANEL, PILL } from './components/GameShell';
 import ApGauge from './components/ApGauge';
-import { EVOLUTION_LEVEL, GROWTH_ACTIONS, MAX_LEVEL, type GrowthActionId } from './growthConfig';
+import PerkModal from './components/PerkModal';
+import { CharacterAura, TitleBadge } from './components/PerkDecor';
+import {
+  BOX_LEVEL_END,
+  BOX_LEVEL_START,
+  EVOLUTION_LEVEL,
+  GROWTH_ACTIONS,
+  LEVEL_PERKS,
+  MAX_LEVEL,
+  TRANSCEND_LEVEL,
+  hasPerk,
+  perkAt,
+  type GrowthActionId,
+  type LevelPerk,
+} from './growthConfig';
 
 type ActionType = GrowthActionId | 'none';
 
@@ -42,7 +56,6 @@ const CHARACTER_REACTION: Record<ActionType, TargetAndTransition> = {
 
 const ACTION_EFFECT_MS = 1500;
 const FLOAT_TEXT_MS = 900;
-const BOX_LEVEL_START = 110; // 서버 gainExp의 랜덤 박스 지급 기준과 동일
 const STAGE_COUNT = 10;
 
 /** 화면 등장 순서 (위에서부터 살짝 늦게) */
@@ -75,6 +88,7 @@ export default function GamePage() {
   const [isRewardModalOpen, setIsRewardModalOpen] = useState(false);
   const [isEvolutionModalOpen, setIsEvolutionModalOpen] = useState(false);
   const [floatTexts, setFloatTexts] = useState<{ id: number; text: string }[]>([]);
+  const [perkToShow, setPerkToShow] = useState<LevelPerk | null>(null);
 
   const prevLevelRef = useRef(level);
   const isInitialLoad = useRef(true);
@@ -114,8 +128,13 @@ export default function GamePage() {
         confetti({ particleCount: 120, spread: 75, origin: { y: 0.55 }, colors: ['#f59e0b', '#fbbf24', '#d97706'] });
       }
 
-      if (level >= BOX_LEVEL_START && level % 10 === 0) {
+      const perk = perkAt(level);
+      if (perk) {
+        setPerkToShow(perk);
+      } else if (level >= BOX_LEVEL_START && level <= BOX_LEVEL_END && level % 10 === 0) {
         toast.success(`Lv.${level} 달성! 랜덤 박스를 획득했어요 🎁`, { description: '내 밤콩이 방에서 열어볼 수 있어요.' });
+      } else if (level === TRANSCEND_LEVEL) {
+        toast.success('Lv.200 달성! 이제부터 초월 구간이에요 🌰', { description: '10레벨마다 특별한 초월 보상이 기다려요.' });
       } else if (level === EVOLUTION_LEVEL) {
         toast.success('Lv.100 달성! 이제 최종 진화를 할 수 있어요 ✨');
       }
@@ -214,7 +233,7 @@ export default function GamePage() {
                 <div className="w-full h-full rounded-full bg-gradient-to-b from-[#fff6df] to-[#ffe7b3] grid place-items-center border border-amber-600/20 overflow-hidden">
                   <div className="text-center leading-none">
                     <span className="block text-[10px] sm:text-[11px] font-black text-amber-700/80 tracking-wider">
-                      {isMaxLevel ? 'MAX' : 'LV'}
+                      {isMaxLevel ? 'MAX' : hasPerk(level, 'title') ? '★ LV' : 'LV'}
                     </span>
                     <AnimatePresence mode="popLayout" initial={false}>
                       <motion.span
@@ -234,8 +253,9 @@ export default function GamePage() {
 
               <div className="flex-1 min-w-0">
                 <div className="flex items-baseline justify-between gap-2 mb-2">
-                  <h1 className="font-black text-base sm:text-lg truncate">
-                    {isEvolved ? '최종 진화한 밤콩' : '무럭무럭 자라는 밤콩'}
+                  <h1 className="font-black text-base sm:text-lg truncate flex items-center gap-1.5 min-w-0">
+                    <span className="truncate">{isEvolved ? '최종 진화한 밤콩' : '무럭무럭 자라는 밤콩'}</span>
+                    <TitleBadge level={level} size="sm" />
                   </h1>
                   <span className="text-[11px] sm:text-xs font-bold text-[#a8865c] tabular-nums shrink-0">
                     {isMaxLevel ? '최고 레벨 달성!' : `${exp} / ${maxExp} EXP`}
@@ -381,7 +401,7 @@ export default function GamePage() {
                 transition={{ type: 'spring', stiffness: 260, damping: 14 }}
                 className="w-[74%] aspect-square"
               >
-                <div className={actionType === 'none' ? 'w-full h-full animate-bounce-slow' : 'w-full h-full'}>
+                <CharacterAura level={level} className={actionType === 'none' ? 'w-full h-full animate-bounce-slow' : 'w-full h-full'}>
                   <AnimatePresence mode="wait" initial={false}>
                     <motion.img
                       key={characterSrc}
@@ -391,10 +411,10 @@ export default function GamePage() {
                       animate={{ opacity: 1, scale: 1 }}
                       exit={{ opacity: 0, scale: 1.1 }}
                       transition={{ duration: 0.35 }}
-                      className="w-full h-full object-contain drop-shadow-[0_10px_12px_rgba(92,58,22,0.3)]"
+                      className="w-full aspect-square object-contain drop-shadow-[0_10px_12px_rgba(92,58,22,0.3)]"
                     />
                   </AnimatePresence>
-                </div>
+                </CharacterAura>
               </motion.div>
             </div>
           </motion.section>
@@ -481,9 +501,7 @@ export default function GamePage() {
                 <Gift className="w-5 h-5" aria-hidden />
               </span>
               <span className="flex-1 min-w-0">
-                <span className="block font-black text-[15px] sm:text-base">
-                  Lv.{level >= EVOLUTION_LEVEL ? MAX_LEVEL : EVOLUTION_LEVEL} 달성 보상
-                </span>
+                <span className="block font-black text-[15px] sm:text-base">{rewardButtonLabel(level)}</span>
                 <span className="block text-[11px] sm:text-xs font-bold text-amber-200/70">어떤 보상이 기다리는지 확인해 보세요</span>
               </span>
               <ChevronRight className="w-5 h-5 opacity-70" aria-hidden />
@@ -499,6 +517,7 @@ export default function GamePage() {
       </main>
 
       <RewardModal isOpen={isRewardModalOpen} onClose={() => setIsRewardModalOpen(false)} level={level} />
+      <PerkModal perk={perkToShow} onClose={() => setPerkToShow(null)} />
       <EvolutionModal
         isOpen={isEvolutionModalOpen}
         onClose={() => setIsEvolutionModalOpen(false)}
@@ -506,6 +525,14 @@ export default function GamePage() {
       />
     </GameShell>
   );
+}
+
+/** 보상 버튼 문구: 다음 목표 레벨 */
+function rewardButtonLabel(level: number): string {
+  if (level < EVOLUTION_LEVEL) return `Lv.${EVOLUTION_LEVEL} 달성 보상`;
+  if (level < TRANSCEND_LEVEL) return `Lv.${TRANSCEND_LEVEL} 달성 보상`;
+  const next = LEVEL_PERKS.find((p) => p.level > level);
+  return next ? `초월 보상 · 다음 Lv.${next.level} ${next.emoji}` : `Lv.${MAX_LEVEL} 모든 보상 달성 👑`;
 }
 
 const MotionLink = motion.create(Link);

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { Timer, Target } from 'lucide-react';
 import { toast } from 'sonner';
 import { useBamkongGrowth } from '@/app/game/hooks/useBamkongGrowth';
-import { SCORE_GAMES } from '@/app/game/growthConfig';
+import { SCORE_GAMES, scoreDailyLimit } from '@/app/game/growthConfig';
 import { getIsAdmin } from '@/app/game/actions';
 import { resetGameUserScorePlays } from '@/app/admin/game/actions';
 import GameShell, { PANEL } from '@/app/game/components/GameShell';
@@ -152,8 +152,8 @@ function paintGarden(): HTMLCanvasElement {
 }
 
 export default function MoleGamePage() {
-  const { startScoreGame, finishScoreGame, scorePlays, isLoading, user, reload } = useBamkongGrowth();
-  const MAX_PLAYS = SCORE_GAMES.mole.dailyLimit;
+  const { startScoreGame, finishScoreGame, scorePlays, isLoading, user, reload, level } = useBamkongGrowth();
+  const MAX_PLAYS = scoreDailyLimit('mole', level);
   const playsLeft = Math.max(0, MAX_PLAYS - scorePlays.mole);
 
   const [phase, setPhase] = useState<ArcadePhase>('READY');

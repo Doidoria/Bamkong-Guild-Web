@@ -1,9 +1,11 @@
 // app/game/components/Leaderboard.tsx
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Trophy, Medal, RefreshCcw } from 'lucide-react';
-import { getLeaderboard, type Ranker } from '../growthActions';
+import { Trophy, Medal, RefreshCcw, Crown } from 'lucide-react';
+import { getLeaderboard, getMasters, type Master, type Ranker } from '../growthActions';
+import { formatLevel, hasPerk, MAX_LEVEL } from '../growthConfig';
 import { PANEL } from './GameShell';
+import { TitleBadge } from './PerkDecor';
 
 interface LeaderboardProps {
   /** 내 Discord ID (내 순위 강조용) */
@@ -26,8 +28,47 @@ function RankBadge({ index }: { index: number }) {
   return <span className="font-bold w-5 text-center">{index + 1}</span>;
 }
 
+/** 아바타 테두리: Lv.260 금색 / Lv.300 무지갯빛 황금 */
+function avatarRing(level: number): string {
+  if (level >= MAX_LEVEL) return 'p-[2px] bg-[conic-gradient(#fbbf24,#fde68a,#f59e0b,#fef3c7,#fbbf24)] shadow-[0_0_8px_rgba(251,191,36,0.8)]';
+  if (hasPerk(level, 'goldName')) return 'p-[2px] bg-gradient-to-b from-amber-300 to-amber-500';
+  return '';
+}
+
+function Avatar({ image, level, size }: { image: string | null; level: number; size: 'sm' | 'md' }) {
+  const box = size === 'sm' ? 'w-6 h-6' : 'w-9 h-9';
+  const ring = avatarRing(level);
+  const inner = image ? (
+    <img src={image} alt="" loading="lazy" className={`${box} rounded-full border border-stone-200 object-cover bg-white`} />
+  ) : (
+    <span className={`${box} rounded-full bg-amber-100 grid place-items-center text-[11px]`}>🌰</span>
+  );
+  return <span className={`relative inline-flex rounded-full shrink-0 ${ring}`}>{inner}</span>;
+}
+
+/** Lv.300 달성자 띠 (달성 순) */
+function MasterStrip({ masters }: { masters: Master[] }) {
+  if (masters.length === 0) return null;
+  return (
+    <div className="mb-3 rounded-2xl border border-amber-300 bg-gradient-to-r from-amber-50 via-yellow-50 to-amber-50 px-3 py-2.5">
+      <p className="flex items-center gap-1.5 text-xs font-black text-amber-800">
+        <Crown className="w-3.5 h-3.5 fill-amber-300" aria-hidden /> 전설의 밤콩 · Lv.{MAX_LEVEL} 달성자
+      </p>
+      <ul className="mt-2 flex gap-3 overflow-x-auto score-scroll pb-1">
+        {masters.map((m) => (
+          <li key={m.id} className="flex flex-col items-center gap-1 shrink-0 w-14" title={m.masterAt ? `${new Date(m.masterAt).toLocaleDateString('ko-KR')} 달성` : undefined}>
+            <Avatar image={m.image} level={MAX_LEVEL} size="md" />
+            <span className="w-full text-center text-[10px] font-black text-amber-900 truncate">{m.displayName}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export default function Leaderboard({ myId }: LeaderboardProps) {
   const [rankers, setRankers] = useState<Ranker[]>([]);
+  const [masters, setMasters] = useState<Master[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
   const lastFetchRef = useRef(0);
@@ -57,6 +98,13 @@ export default function Leaderboard({ myId }: LeaderboardProps) {
   useEffect(() => {
     void fetchRanking(true);
   }, [fetchRanking]);
+
+  // 마스터 명단은 자주 안 바뀌므로 처음 한 번만 (서버도 60초 캐시)
+  useEffect(() => {
+    getMasters()
+      .then((r) => { if (r.ok) setMasters(r.data); })
+      .catch(() => {});
+  }, []);
 
   const myRank = myId ? rankers.findIndex((r) => r.id === myId) : -1;
 
@@ -89,6 +137,7 @@ export default function Leaderboard({ myId }: LeaderboardProps) {
       </div>
 
       <div className="score-scroll flex-1 min-h-0 overflow-y-auto p-1 pr-2 -mr-1 flex flex-col">
+        <MasterStrip masters={masters} />
         {isLoading && rankers.length === 0 ? (
           <div className="flex-1 flex items-center justify-center text-[#a8865c] font-bold animate-pulse">
             랭킹을 불러오는 중...
@@ -117,26 +166,24 @@ export default function Leaderboard({ myId }: LeaderboardProps) {
                       <RankBadge index={idx} />
                     </div>
                     <div className="flex items-center gap-2 min-w-0">
-                      {ranker.image ? (
-                        <img
-                          src={ranker.image}
-                          alt=""
-                          width={24}
-                          height={24}
-                          loading="lazy"
-                          className="w-6 h-6 rounded-full border border-stone-200 shrink-0"
-                        />
-                      ) : (
-                        <span className="w-6 h-6 rounded-full bg-amber-100 flex items-center justify-center text-[11px] shrink-0">🌰</span>
-                      )}
-                      <span className="font-bold text-[15px] truncate">
-                        {ranker.displayName}
-                        {isMe && <span className="ml-1 text-xs text-amber-600">(나)</span>}
+                      <Avatar image={ranker.image} level={ranker.level} size="sm" />
+                      <span className="min-w-0">
+                        <span
+                          className={`block font-bold text-[15px] truncate ${
+                            hasPerk(ranker.level, 'goldName')
+                              ? 'bg-gradient-to-r from-amber-500 via-yellow-500 to-amber-600 bg-clip-text text-transparent font-black'
+                              : ''
+                          }`}
+                        >
+                          {ranker.displayName}
+                          {isMe && <span className="ml-1 text-xs text-amber-600">(나)</span>}
+                        </span>
+                        <TitleBadge level={ranker.level} size="sm" />
                       </span>
                     </div>
                   </div>
                   <div className="text-right shrink-0 tabular-nums">
-                    <span className="block font-black text-[15px]">Lv. {ranker.level}</span>
+                    <span className="block font-black text-[15px]">{formatLevel(ranker.level)}</span>
                     <span className="block text-[11px] font-bold opacity-60">{ranker.exp} EXP</span>
                   </div>
                 </li>
