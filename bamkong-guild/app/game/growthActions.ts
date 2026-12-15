@@ -16,9 +16,16 @@ import {
   EVOLUTION_IDS,
   EVOLUTION_LEVEL,
   GROWTH_ACTIONS,
+  BOX_LEVEL_END,
+  BOX_LEVEL_START,
   LEVEL_BOX_ITEM,
   MAX_AP,
   MAX_LEVEL,
+  ONE_TIME_GRANTS,
+  maxApFor,
+  perkAt,
+  scoreDailyLimit,
+  type PerkId,
   ROULETTE_SECTIONS,
   SCORE_GAMES,
   SKIN_ITEMS,
@@ -96,6 +103,10 @@ interface GrowthState {
   evolutionId: number | null;
   /** 옷장에서 장착한 외형 (방 문서의 equippedSkin과 같은 값을 성장 문서에도 저장) */
   equippedSkin: number | null;
+  /** 한 번만 주는 초월 보상(포인트·가구)을 이미 지급한 레벨 */
+  perkClaims: number[];
+  /** Lv.300 달성 시각 (마스터 명예의 전당 정렬·관리자 역할 지급 확인용) */
+  masterAt: number | null;
   playedAt: Partial<Record<DailyMinigameId, number>>;
   scoreHistory: Record<ScoreGameId, PlayHistory>;
   activeScoreGame: { gameId: ScoreGameId; startedAt: number } | null;
@@ -125,10 +136,11 @@ function parseGrowth(data: DocumentData, now: number): GrowthState {
     if (ms !== null) playedAt[id] = ms;
   }
 
+  const level = clamp(toNumber(data.level, 1), 1, MAX_LEVEL);
   return {
-    level: clamp(toNumber(data.level, 1), 1, MAX_LEVEL),
+    level,
     exp: Math.max(0, toNumber(data.exp, 0)),
-    ap: clamp(toNumber(data.ap, MAX_AP), 0, MAX_AP),
+    ap: clamp(toNumber(data.ap, maxApFor(level)), 0, maxApFor(level)),
     lastActionMs: toMillis(data.lastActionTime) ?? now,
     gamePoints: Math.max(0, toNumber(data.gamePoints, 0)),
     inventory: Array.isArray(data.inventory)
@@ -137,6 +149,10 @@ function parseGrowth(data: DocumentData, now: number): GrowthState {
     isEvolved: data.isEvolved === true,
     evolutionId: typeof data.evolutionId === 'number' ? data.evolutionId : null,
     equippedSkin: typeof data.equippedSkin === 'number' ? data.equippedSkin : null,
+    perkClaims: Array.isArray(data.perkClaims)
+      ? data.perkClaims.filter((v: unknown): v is number => typeof v === 'number')
+      : [],
+    masterAt: toMillis(data.masterAt),
     playedAt,
     scoreHistory: Object.fromEntries(
       SCORE_GAME_IDS.map((id) => [id, parseHistory(data[SCORE_HISTORY_FIELD[id]])]),
@@ -181,8 +197,9 @@ function toSnapshot(s: GrowthState, now: number): GrowthSnapshot {
 
 /** 마지막 기준 시각부터 지난 시간만큼 AP 회복. 가득 차 있으면 기준 시각을 지금으로 */
 function applyRecharge(s: GrowthState, now: number): void {
-  if (s.ap >= MAX_AP) {
-    s.ap = MAX_AP;
+  const maxAp = maxApFor(s.level);
+  if (s.ap >= maxAp) {
+    s.ap = maxAp;
     s.lastActionMs = now;
     return;
   }
@@ -190,13 +207,14 @@ function applyRecharge(s: GrowthState, now: number): void {
   const recharged = Math.floor(elapsed / AP_RECHARGE_MS);
   if (recharged <= 0) return;
 
-  s.ap = Math.min(MAX_AP, s.ap + recharged);
-  s.lastActionMs = s.ap >= MAX_AP ? now : s.lastActionMs + recharged * AP_RECHARGE_MS;
+  s.ap = Math.min(maxAp, s.ap + recharged);
+  s.lastActionMs = s.ap >= maxAp ? now : s.lastActionMs + recharged * AP_RECHARGE_MS;
 }
 
 function updateAp(s: GrowthState, next: number, now: number): void {
-  s.ap = clamp(next, 0, MAX_AP);
-  if (s.ap >= MAX_AP) s.lastActionMs = now;
+  const maxAp = maxApFor(s.level);
+  s.ap = clamp(next, 0, maxAp);
+  if (s.ap >= maxAp) s.lastActionMs = now;
 }
 
 function apFields(s: GrowthState): DocumentData {
@@ -293,6 +311,43 @@ export async function getLeaderboard(): Promise<ActionResult<Ranker[]>> {
   }, 'game/leaderboard');
 }
 
+export interface Master {
+  id: string;
+  displayName: string;
+  image: string | null;
+  /** Lv.300 달성 시각 (ms). 예전 데이터라 기록이 없으면 null */
+  masterAt: number | null;
+}
+
+/** 마스터 명예의 전당: Lv.300 달성자 전원 (달성 순). 랭킹처럼 메모리 캐시 */
+const MASTERS_CACHE_MS = 60_000;
+let mastersCache: { at: number; data: Master[] } | null = null;
+
+export async function getMasters(): Promise<ActionResult<Master[]>> {
+  return runMemberAction(async () => {
+    if (mastersCache && Date.now() - mastersCache.at < MASTERS_CACHE_MS) return mastersCache.data;
+
+    // 등호 조건 하나라 복합 인덱스 없이 조회 가능, 정렬은 메모리에서
+    const snap = await getAdminDb()
+      .collection(GROWTH)
+      .where('level', '==', MAX_LEVEL)
+      .select('name', 'guildNickname', 'globalName', 'image', 'masterAt')
+      .get();
+
+    const data: Master[] = snap.docs
+      .map((d) => ({
+        id: d.id,
+        displayName:
+          firstString(d.get('guildNickname'), d.get('globalName'), d.get('name')) ?? d.id.slice(0, 8),
+        image: safeAvatar(d.get('image')),
+        masterAt: toMillis(d.get('masterAt')),
+      }))
+      .sort((a, b) => (a.masterAt ?? Infinity) - (b.masterAt ?? Infinity));
+    mastersCache = { at: Date.now(), data };
+    return data;
+  }, 'game/masters');
+}
+
 /** 첫 입장: 문서가 없으면 생성, 프로필(이름·사진·별명) 변경분만 동기화 */
 export async function loadGrowth(): Promise<ActionResult<{ profile: GrowthProfile; growth: GrowthSnapshot }>> {
   return runMemberAction(async (member) => {
@@ -344,15 +399,47 @@ export async function loadGrowth(): Promise<ActionResult<{ profile: GrowthProfil
   }, 'game/load');
 }
 
+export interface GainExpResult {
+  earnedBox: boolean;
+  /** 이번 레벨업으로 열린 초월 보상 */
+  perk: PerkId | null;
+  /** 이번에 지급된 한 번짜리 보상 */
+  grantedPoints: number;
+  grantedFurniture: string[];
+}
+
+/**
+ * 아직 안 받은 한 번짜리 초월 보상 지급 (포인트·가구).
+ * 레벨 기준으로 빠진 것을 모두 채우므로 관리자가 레벨을 올린 경우에도 다음 성장 때 지급됨
+ */
+function grantOneTimePerks(s: GrowthState, patch: DocumentData): { points: number; furniture: string[] } {
+  let points = 0;
+  const furniture: string[] = [];
+  const claimed: number[] = [];
+  for (const g of ONE_TIME_GRANTS) {
+    if (s.level < g.level || s.perkClaims.includes(g.level)) continue;
+    points += g.points ?? 0;
+    furniture.push(...(g.furniture ?? []));
+    claimed.push(g.level);
+  }
+  if (claimed.length === 0) return { points, furniture };
+
+  s.perkClaims.push(...claimed);
+  patch.perkClaims = FieldValue.arrayUnion(...claimed);
+  if (points > 0) {
+    s.gamePoints += points;
+    patch.gamePoints = s.gamePoints;
+  }
+  return { points, furniture };
+}
+
 /** 물 주기 / 햇빛 / 영양제: 경험치·비용은 서버 상수 */
-export async function gainExp(
-  actionId: GrowthActionId,
-): Promise<ActionResult<GrowthUpdate<{ earnedBox: boolean }>>> {
+export async function gainExp(actionId: GrowthActionId): Promise<ActionResult<GrowthUpdate<GainExpResult>>> {
   return runMemberAction(async (member) => {
     if (!isKeyOf(GROWTH_ACTIONS, actionId)) throw new ValidationError('알 수 없는 행동입니다.');
     const { exp: amount, cost } = GROWTH_ACTIONS[actionId];
 
-    return mutateGrowth(member.discordId, (s, now) => {
+    return mutateGrowth(member.discordId, (s, now): Mutation<GainExpResult> => {
       applyRecharge(s, now);
       if (s.level >= MAX_LEVEL) throw new ValidationError('이미 최고 레벨입니다.');
       if (s.level >= EVOLUTION_LEVEL && !s.isEvolved) throw new ValidationError('먼저 최종 진화를 진행해 주세요.');
@@ -363,10 +450,12 @@ export async function gainExp(
       const maxExp = getMaxExp(s.level);
       s.exp += amount;
       let earnedBox = false;
+      let perk: PerkId | null = null;
       if (s.exp >= maxExp) {
         s.level = Math.min(MAX_LEVEL, s.level + 1);
         s.exp = s.level === MAX_LEVEL ? 0 : s.exp - maxExp;
-        earnedBox = s.level >= 110 && s.level % 10 === 0;
+        earnedBox = s.level >= BOX_LEVEL_START && s.level <= BOX_LEVEL_END && s.level % 10 === 0;
+        perk = perkAt(s.level)?.id ?? null;
       }
 
       const patch: DocumentData = { level: s.level, exp: s.exp, ...apFields(s) };
@@ -374,7 +463,18 @@ export async function gainExp(
         patch.inventory = FieldValue.arrayUnion(LEVEL_BOX_ITEM);
         if (!s.inventory.includes(LEVEL_BOX_ITEM)) s.inventory.push(LEVEL_BOX_ITEM);
       }
-      return { patch, result: { earnedBox } };
+      if (s.level >= MAX_LEVEL && s.masterAt === null) {
+        s.masterAt = now;
+        patch.masterAt = Timestamp.fromMillis(now);
+      }
+
+      const granted = grantOneTimePerks(s, patch);
+      return {
+        patch,
+        // 가구는 방 문서의 보유 목록에 추가 (arrayUnion이라 중복 지급되지 않음)
+        room: granted.furniture.length > 0 ? { ownedItems: FieldValue.arrayUnion(...granted.furniture) } : undefined,
+        result: { earnedBox, perk, grantedPoints: granted.points, grantedFurniture: granted.furniture },
+      };
     });
   }, 'game/gainExp');
 }
@@ -411,10 +511,8 @@ export async function playDailyMinigame(
 export async function startScoreGame(gameId: ScoreGameId): Promise<ActionResult<GrowthUpdate<null>>> {
   return runMemberAction(async (member) => {
     if (!isKeyOf(SCORE_GAMES, gameId)) throw new ValidationError('알 수 없는 미니게임입니다.');
-    const { dailyLimit } = SCORE_GAMES[gameId];
-
     return mutateGrowth(member.discordId, (s, now) => {
-      if (todayCount(s, gameId, now) >= dailyLimit) {
+      if (todayCount(s, gameId, now) >= scoreDailyLimit(gameId, s.level)) {
         throw new ValidationError('오늘 도전 기회를 모두 사용했습니다. 내일 다시 도전해 주세요!');
       }
       s.activeScoreGame = { gameId, startedAt: now };
@@ -445,7 +543,7 @@ export async function finishScoreGame(
       }
 
       const count = todayCount(s, gameId, now);
-      if (count >= config.dailyLimit) throw new ValidationError('오늘 도전 기회를 모두 사용했습니다.');
+      if (count >= scoreDailyLimit(gameId, s.level)) throw new ValidationError('오늘 도전 기회를 모두 사용했습니다.');
 
       const elapsedSec = (now - active.startedAt) / 1000;
       const cap = Math.min(config.maxPoints, Math.floor((elapsedSec + SCORE_GRACE_SEC) * config.maxPointsPerSec));
@@ -477,7 +575,7 @@ export async function buyShopItem(itemId: string): Promise<ActionResult<GrowthUp
     return mutateGrowth(member.discordId, (s, now): Mutation<null> => {
       if (apItem) {
         applyRecharge(s, now);
-        if (s.ap >= MAX_AP) throw new ValidationError('이미 행동력이 가득 차 있습니다!');
+        if (s.ap >= maxApFor(s.level)) throw new ValidationError('이미 행동력이 가득 차 있습니다!');
         if (s.gamePoints < apItem.cost) throw new ValidationError('게임 포인트가 부족합니다!');
 
         s.gamePoints -= apItem.cost;

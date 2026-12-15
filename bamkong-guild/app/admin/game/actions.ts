@@ -2,7 +2,7 @@
 'use server';
 
 import { getAdminDb } from '@/app/lib/firebaseAdmin';
-import { FieldValue } from 'firebase-admin/firestore';
+import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import {
   assertDocId,
   runAdminAction,
@@ -14,6 +14,7 @@ import {
   MAX_AP,
   MAX_LEVEL,
   MIN_LEVEL,
+  maxApFor,
   type BamkongUser,
   type GameUserPatch,
 } from './types';
@@ -26,7 +27,7 @@ import {
 
 const GROWTH = 'bamkong_growth';
 const ROOMS = 'bamkong_rooms';
-const LIST_FIELDS = ['name', 'guildNickname', 'globalName', 'level', 'exp', 'ap'] as const;
+const LIST_FIELDS = ['name', 'guildNickname', 'globalName', 'level', 'exp', 'ap', 'masterAt'] as const;
 
 function run<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
   return runAdminAction(fn, 'admin/game');
@@ -45,6 +46,11 @@ function refs(userId: string) {
 
 function toNumber(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+function toMillisOrNull(value: unknown): number | null {
+  if (value instanceof Timestamp) return value.toMillis();
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
 function toOptionalString(value: unknown): string | undefined {
@@ -77,6 +83,7 @@ export async function listGameUsers(): Promise<ActionResult<BamkongUser[]>> {
       level: toNumber(d.get('level'), MIN_LEVEL),
       exp: toNumber(d.get('exp'), 0),
       ap: toNumber(d.get('ap'), 0),
+      masterAt: toMillisOrNull(d.get('masterAt')),
     }));
   });
 }
@@ -84,8 +91,12 @@ export async function listGameUsers(): Promise<ActionResult<BamkongUser[]>> {
 export async function fillGameUserAp(userId: string): Promise<ActionResult<GameUserPatch>> {
   return run(async () => {
     const { growth } = refs(userId);
-    await commitExisting(() => growth.update({ ap: MAX_AP }));
-    return { ap: MAX_AP };
+    // Lv.270부터 최대 행동력이 늘어나므로 레벨을 보고 채움
+    const snap = await growth.get();
+    if (!snap.exists) throw new ValidationError('해당 유저의 게임 데이터가 없습니다.');
+    const ap = maxApFor(toNumber(snap.get('level'), MIN_LEVEL));
+    await commitExisting(() => growth.update({ ap }));
+    return { ap };
   });
 }
 

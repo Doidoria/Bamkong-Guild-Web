@@ -1,8 +1,7 @@
 // app/admin/game/types.ts
-export const MAX_AP = 15;
+// 게임 쪽 설정과 같은 값을 쓰도록 다시 내보냄 (값을 두 곳에서 따로 관리하지 않음)
+export { MAX_AP, MAX_LEVEL, EVOLUTION_LEVEL, maxApFor } from '@/app/game/growthConfig';
 export const MIN_LEVEL = 1;
-export const MAX_LEVEL = 200;
-export const EVOLUTION_LEVEL = 100;
 
 export interface BamkongUser {
   id: string;
@@ -12,6 +11,8 @@ export interface BamkongUser {
   level: number;
   exp: number;
   ap: number;
+  /** Lv.300 달성 시각(ms) — 디스코드 역할 수동 지급 확인용 */
+  masterAt: number | null;
 }
 
 /** 액션 결과로 클라이언트 상태에 덮어쓸 값 */

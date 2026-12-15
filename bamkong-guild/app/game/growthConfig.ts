@@ -1,15 +1,136 @@
 // app/game/growthConfig.ts
 // 클라이언트·서버 공용 상수/타입. ⚠️ 서버 전용 모듈(firebase-admin 등)을 import하지 말 것
 
+/** 기본 최대 행동력 (Lv.270 혜택 전) */
 export const MAX_AP = 15;
-export const MAX_LEVEL = 200;
+export const MAX_LEVEL = 300;
 export const EVOLUTION_LEVEL = 100;
+/** 이 레벨부터 초월 구간 (10레벨마다 특별 보상) */
+export const TRANSCEND_LEVEL = 200;
+/** 랜덤 박스(가구) 보상은 110 ~ 200 */
+export const BOX_LEVEL_START = 110;
+export const BOX_LEVEL_END = 200;
 export const AP_RECHARGE_MS = 10 * 60 * 1000;
 export const LEVEL_BOX_ITEM = 'random_box_01';
 
-/** 100레벨 이상은 필요 경험치 2배 */
+/**
+ * 레벨업에 필요한 경험치
+ * - 1~99: 100 / 100~199: 200
+ * - 200~299(초월): 200에서 레벨마다 +5 → 299레벨 700
+ */
 export function getMaxExp(level: number): number {
+  if (level >= TRANSCEND_LEVEL) return 200 + (level - TRANSCEND_LEVEL + 1) * 5;
   return level >= EVOLUTION_LEVEL ? 200 : 100;
+}
+
+// ───── 초월 보상 (Lv.210 ~ 300, 10레벨마다) ─────
+// 대부분 레벨만으로 판정하는 상시 혜택이라 DB에 따로 저장하지 않음.
+// 한 번만 지급하는 보상(포인트·가구)은 성장 문서의 perkClaims에 지급한 레벨을 기록.
+export type PerkId =
+  | 'title'
+  | 'firefly'
+  | 'sakura'
+  | 'extraPlay'
+  | 'starlight'
+  | 'goldName'
+  | 'apBoost'
+  | 'nightEdition'
+  | 'rainbow'
+  | 'legend';
+
+export interface LevelPerk {
+  level: number;
+  id: PerkId;
+  emoji: string;
+  name: string;
+  desc: string;
+}
+
+export const TRANSCEND_POINT_BONUS = 3000;
+export const BOOSTED_MAX_AP = 20;
+export const EXTRA_SCORE_PLAYS = 1;
+
+export const LEVEL_PERKS: readonly LevelPerk[] = [
+  { level: 210, id: 'title', emoji: '⭐', name: '초월 밤콩', desc: `칭호 "⭐ 초월 밤콩" + 레벨 앞 ★ 표시 + ${TRANSCEND_POINT_BONUS.toLocaleString()}P` },
+  { level: 220, id: 'firefly', emoji: '✨', name: '반딧불 오라', desc: '밤콩이 주변을 반딧불이 맴돌아요 (온실·내 방·오락실)' },
+  { level: 230, id: 'sakura', emoji: '🌸', name: '벚꽃 에디션 가구', desc: '벚꽃 침대·벚꽃 러그·벚꽃 옷장 3종' },
+  { level: 240, id: 'extraPlay', emoji: '🎟️', name: '오락실 도전 +1', desc: `오락실 점수 게임 전부 하루 ${EXTRA_SCORE_PLAYS}회 더` },
+  { level: 250, id: 'starlight', emoji: '🌟', name: '별빛 외형', desc: '모든 외형에 반짝임 효과 + 방 효과 "별빛 천장"' },
+  { level: 260, id: 'goldName', emoji: '🏅', name: '황금 이름표', desc: '랭킹에서 금색 닉네임 + 아바타 테두리' },
+  { level: 270, id: 'apBoost', emoji: '⚡', name: '행동력 확장', desc: `최대 행동력 ${MAX_AP} → ${BOOSTED_MAX_AP}` },
+  { level: 280, id: 'nightEdition', emoji: '🌙', name: '밤하늘 에디션 가구', desc: '밤하늘 침대·러그·의자 3종 + 방 효과 "눈 내리는 방"' },
+  { level: 290, id: 'rainbow', emoji: '🌈', name: '무지개 오라', desc: '무지개 오라 + 내 방에서 걸을 때 발자국' },
+  { level: 300, id: 'legend', emoji: '👑', name: '전설의 밤콩', desc: '칭호 "👑 전설의 밤콩" + 마스터 명예의 전당 + 황금 테두리' },
+];
+
+export function perkLevel(id: PerkId): number {
+  return LEVEL_PERKS.find((p) => p.id === id)?.level ?? Infinity;
+}
+
+export function hasPerk(level: number, id: PerkId): boolean {
+  return level >= perkLevel(id);
+}
+
+/** 정확히 이 레벨에서 열리는 보상 (레벨업 연출용) */
+export function perkAt(level: number): LevelPerk | null {
+  return LEVEL_PERKS.find((p) => p.level === level) ?? null;
+}
+
+/** 한 번만 지급하는 보상: 레벨 → 지급 내용 */
+export const EDITION_FURNITURE = {
+  sakura: ['bed_sakura', 'rug_sakura', 'closet_sakura'],
+  nightEdition: ['bed_night', 'rug_night', 'chair_night'],
+} as const;
+
+export interface OneTimeGrant {
+  level: number;
+  points?: number;
+  furniture?: readonly string[];
+}
+
+export const ONE_TIME_GRANTS: readonly OneTimeGrant[] = [
+  { level: perkLevel('title'), points: TRANSCEND_POINT_BONUS },
+  { level: perkLevel('sakura'), furniture: EDITION_FURNITURE.sakura },
+  { level: perkLevel('nightEdition'), furniture: EDITION_FURNITURE.nightEdition },
+];
+
+export function maxApFor(level: number): number {
+  return hasPerk(level, 'apBoost') ? BOOSTED_MAX_AP : MAX_AP;
+}
+
+/** 칭호: 200 밤콩 마스터 → 210 초월 밤콩 → 300 전설의 밤콩 */
+export function titleFor(level: number): string | null {
+  if (hasPerk(level, 'legend')) return '👑 전설의 밤콩';
+  if (hasPerk(level, 'title')) return '⭐ 초월 밤콩';
+  if (level >= TRANSCEND_LEVEL) return '🌰 밤콩 마스터';
+  return null;
+}
+
+/** 210부터 레벨 앞에 ★ */
+export function formatLevel(level: number): string {
+  return hasPerk(level, 'title') ? `★ Lv.${level}` : `Lv.${level}`;
+}
+
+/** 캐릭터 오라 단계: 0 없음 / 1 반딧불 / 2 반딧불 + 별빛 / 3 무지개 + 별빛 */
+export type AuraTier = 0 | 1 | 2 | 3;
+export function auraTierFor(level: number): AuraTier {
+  if (hasPerk(level, 'rainbow')) return 3;
+  if (hasPerk(level, 'starlight')) return 2;
+  if (hasPerk(level, 'firefly')) return 1;
+  return 0;
+}
+
+/** 내 방 효과 */
+export type RoomEffectId = 'none' | 'starlight' | 'snow';
+export const ROOM_EFFECTS: readonly { id: RoomEffectId; name: string; perk: PerkId | null }[] = [
+  { id: 'none', name: '효과 없음', perk: null },
+  { id: 'starlight', name: '별빛 천장', perk: 'starlight' },
+  { id: 'snow', name: '눈 내리는 방', perk: 'nightEdition' },
+];
+
+export function canUseRoomEffect(level: number, id: RoomEffectId): boolean {
+  const effect = ROOM_EFFECTS.find((e) => e.id === id);
+  return !!effect && (effect.perk === null || hasPerk(level, effect.perk));
 }
 
 // ───── 성장 행동 ─────
@@ -54,6 +175,11 @@ export const SCORE_GAMES = {
 } as const;
 export type ScoreGameId = keyof typeof SCORE_GAMES;
 export const SCORE_GAME_IDS = Object.keys(SCORE_GAMES) as ScoreGameId[];
+
+/** 레벨에 따른 하루 도전 횟수 (Lv.240부터 +1) */
+export function scoreDailyLimit(gameId: ScoreGameId, level: number): number {
+  return SCORE_GAMES[gameId].dailyLimit + (hasPerk(level, 'extraPlay') ? EXTRA_SCORE_PLAYS : 0);
+}
 
 /** 성장 문서에서 게임별 오늘 도전 기록 필드 (서버·관리자 초기화 공용) */
 export const SCORE_HISTORY_FIELD: Record<ScoreGameId, string> = {

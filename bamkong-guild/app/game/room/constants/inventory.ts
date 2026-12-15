@@ -19,6 +19,10 @@ export interface InventoryItem {
   width: number;
   src: string;
   isLightSource?: boolean;
+  /** 같은 이미지에 색만 바꾼 에디션 (CSS filter) */
+  filter?: string;
+  /** 초월 보상 한정판: 랜덤 박스·첫 방문 선물에서 나오지 않음 */
+  exclusive?: boolean;
 }
 
 export const INVENTORY_ITEMS: InventoryItem[] = [
@@ -77,6 +81,39 @@ export const INVENTORY_ITEMS: InventoryItem[] = [
     id: 'album_01', name: '앨범', layer: 'floor',
     size: [1, 1], defaultCell: [6, 8], width: 100,
     src: '/images/room/album.png',
+  },
+
+  // ───── 초월 보상 한정판 (Lv.230 벚꽃 / Lv.280 밤하늘) — 기존 이미지에 색만 바꿈 ─────
+  {
+    id: 'bed_sakura', name: '벚꽃 침대', layer: 'floor',
+    size: [2, 2], defaultCell: [3, 1], width: 230,
+    src: '/images/room/bed.png', filter: 'hue-rotate(-40deg) saturate(1.25) brightness(1.08)', exclusive: true,
+  },
+  {
+    id: 'rug_sakura', name: '벚꽃 러그', layer: 'rug',
+    size: [3, 2], defaultCell: [5, 2], width: 280,
+    src: '/images/room/rug.png', filter: 'hue-rotate(-60deg) saturate(1.3) brightness(1.12)', exclusive: true,
+  },
+  {
+    id: 'closet_sakura', name: '벚꽃 옷장', layer: 'floor',
+    size: [2, 1], defaultCell: [7, 8], width: 165,
+    src: '/images/room/closet.png', filter: 'hue-rotate(-40deg) saturate(1.2) brightness(1.1)', exclusive: true,
+  },
+  {
+    id: 'bed_night', name: '밤하늘 침대', layer: 'floor',
+    size: [2, 2], defaultCell: [3, 3], width: 230,
+    src: '/images/room/bed.png', filter: 'hue-rotate(190deg) saturate(1.1) brightness(0.95)', exclusive: true,
+    isLightSource: true,
+  },
+  {
+    id: 'rug_night', name: '밤하늘 러그', layer: 'rug',
+    size: [3, 2], defaultCell: [5, 7], width: 280,
+    src: '/images/room/rug.png', filter: 'hue-rotate(200deg) saturate(1.2) brightness(0.9)', exclusive: true,
+  },
+  {
+    id: 'chair_night', name: '밤하늘 의자', layer: 'floor',
+    size: [1, 1], defaultCell: [8, 4], width: 105,
+    src: '/images/room/chair.png', filter: 'hue-rotate(190deg) saturate(1.15)', exclusive: true,
   },
 ];
 

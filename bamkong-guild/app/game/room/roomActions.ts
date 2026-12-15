@@ -6,7 +6,15 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { getAdminDb } from '@/app/lib/firebaseAdmin';
 import { runMemberAction } from '@/app/lib/memberAction';
 import { ValidationError, type ActionResult } from '@/app/lib/adminAction';
-import { MAX_LEVEL, MAX_SKIN_ID } from '../growthConfig';
+import {
+  BOX_LEVEL_END,
+  BOX_LEVEL_START,
+  MAX_LEVEL,
+  MAX_SKIN_ID,
+  ROOM_EFFECTS,
+  canUseRoomEffect,
+  type RoomEffectId,
+} from '../growthConfig';
 import { INVENTORY_ITEMS } from './constants/inventory';
 import {
   parsePlacedItems,
@@ -18,8 +26,9 @@ import {
 
 const GROWTH = 'bamkong_growth';
 const ROOMS = 'bamkong_rooms';
-const REWARD_START_LEVEL = 110;
 const REWARD_STEP = 10;
+/** 랜덤 박스·첫 방문 선물로 나올 수 있는 가구 (초월 보상 한정판 제외) */
+const BOX_POOL = INVENTORY_ITEMS.filter((item) => !item.exclusive);
 
 export interface RoomData {
   ownedItems: string[];
@@ -27,6 +36,8 @@ export interface RoomData {
   claimedLevelRewards: number[];
   unlockedSkins: number[];
   equippedSkin: number | null;
+  /** 방 효과 (초월 보상: 별빛 천장 / 눈 내리는 방) */
+  roomEffect: RoomEffectId;
   /** 첫 방문으로 이번에 지급된 가구 ID (상자 연출용) */
   firstBoxItemId: string | null;
 }
@@ -47,6 +58,12 @@ function pickRandom<T>(list: readonly T[]): T {
   return list[randomInt(list.length)];
 }
 
+/** 저장된 효과가 지금 레벨에서 쓸 수 없으면(관리자가 레벨을 내린 경우 등) 효과 없음 */
+function toRoomEffect(value: unknown, level: number): RoomEffectId {
+  const effect = ROOM_EFFECTS.find((e) => e.id === value)?.id ?? 'none';
+  return canUseRoomEffect(level, effect) ? effect : 'none';
+}
+
 function toLevel(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) ? Math.min(MAX_LEVEL, value) : 1;
 }
@@ -65,6 +82,7 @@ export async function loadRoom(): Promise<ActionResult<RoomData>> {
         claimedLevelRewards: toNumberArray(data.claimedLevelRewards),
         unlockedSkins: toNumberArray(data.unlockedSkins),
         equippedSkin: typeof data.equippedSkin === 'number' ? data.equippedSkin : null,
+        roomEffect: toRoomEffect(data.roomEffect, toLevel(growthSnap.get('level'))),
         firstBoxItemId: null,
       };
 
@@ -78,7 +96,7 @@ export async function loadRoom(): Promise<ActionResult<RoomData>> {
       }
 
       if (result.ownedItems.length === 0) {
-        const item = pickRandom(INVENTORY_ITEMS);
+        const item = pickRandom(BOX_POOL);
         tx.set(room, { ownedItems: FieldValue.arrayUnion(item.id) }, { merge: true });
         result.ownedItems = [item.id];
         result.firstBoxItemId = item.id;
@@ -88,7 +106,7 @@ export async function loadRoom(): Promise<ActionResult<RoomData>> {
   }, 'room/load');
 }
 
-/** 레벨 보상(110, 120, ... 200): 받을 수 있는 가장 낮은 레벨 1개, 미보유 가구 중 랜덤 */
+/** 레벨 보상(110, 120, ... 200): 받을 수 있는 가장 낮은 레벨 1개, 미보유 가구 중 랜덤 (초월 구간은 별도 보상) */
 export async function claimLevelReward(): Promise<ActionResult<LevelRewardResult>> {
   return runMemberAction(async (member) => {
     const { db, room, growth } = refs(member.discordId);
@@ -100,7 +118,7 @@ export async function claimLevelReward(): Promise<ActionResult<LevelRewardResult
       const claimed = toNumberArray(roomSnap.get('claimedLevelRewards'));
 
       let target: number | null = null;
-      for (let lv = REWARD_START_LEVEL; lv <= level; lv += REWARD_STEP) {
+      for (let lv = BOX_LEVEL_START; lv <= Math.min(level, BOX_LEVEL_END); lv += REWARD_STEP) {
         if (!claimed.includes(lv)) {
           target = lv;
           break;
@@ -108,7 +126,7 @@ export async function claimLevelReward(): Promise<ActionResult<LevelRewardResult
       }
       if (target === null) throw new ValidationError('받을 수 있는 레벨 보상이 없습니다.');
 
-      const unowned = INVENTORY_ITEMS.filter((item) => !owned.includes(item.id));
+      const unowned = BOX_POOL.filter((item) => !owned.includes(item.id));
       if (unowned.length === 0) throw new ValidationError('모든 가구와 아이템을 다 모으셨습니다! 🎉');
 
       const item = pickRandom(unowned);
@@ -164,4 +182,20 @@ export async function equipSkin(skinId: number): Promise<ActionResult<number>> {
       return skinId;
     });
   }, 'room/equipSkin');
+}
+/** 방 효과 선택: 레벨 보상으로 열린 효과만 */
+export async function setRoomEffect(effect: RoomEffectId): Promise<ActionResult<RoomEffectId>> {
+  return runMemberAction(async (member) => {
+    if (!ROOM_EFFECTS.some((e) => e.id === effect)) throw new ValidationError('알 수 없는 방 효과입니다.');
+    const { db, room, growth } = refs(member.discordId);
+
+    return db.runTransaction(async (tx) => {
+      const growthSnap = await tx.get(growth);
+      if (!canUseRoomEffect(toLevel(growthSnap.get('level')), effect)) {
+        throw new ValidationError('아직 열리지 않은 방 효과입니다.');
+      }
+      tx.set(room, { roomEffect: effect }, { merge: true });
+      return effect;
+    });
+  }, 'room/effect');
 }
