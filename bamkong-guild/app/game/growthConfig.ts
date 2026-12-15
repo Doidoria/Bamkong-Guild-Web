@@ -46,7 +46,8 @@ export interface LevelPerk {
   desc: string;
 }
 
-export const TRANSCEND_POINT_BONUS = 3000;
+/** Lv.210 축하 포인트: 상점 스페셜 외형(5,000P) 하나를 살 수 있는 만큼 */
+export const TRANSCEND_POINT_BONUS = 5000;
 export const BOOSTED_MAX_AP = 20;
 export const EXTRA_SCORE_PLAYS = 1;
 
