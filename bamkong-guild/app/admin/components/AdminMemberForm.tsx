@@ -1,54 +1,58 @@
 // app/admin/components/AdminMemberForm.tsx
-import React, { useState } from 'react';
-import { PlusCircle } from 'lucide-react';
-import type { NewMemberInput } from '../types';
+'use client';
+
+import { useState, type FormEvent } from 'react';
+import type { ActionResult } from '@/app/lib/adminAction';
+import type { GuildMember, NewMemberInput } from '../types';
+import { todayKST } from '../utils';
+import AdminDialog from './AdminDialog';
+import { BUTTON, FIELD } from './ui';
 
 interface Props {
-  onAddMember: (input: NewMemberInput) => Promise<boolean>;
+  onClose: () => void;
+  onAddMember: (input: NewMemberInput) => Promise<ActionResult<GuildMember>>;
 }
 
-export default function AdminMemberForm({ onAddMember }: Props) {
-  const [newNickname, setNewNickname] = useState('');
-  const [newJoinedAt, setNewJoinedAt] = useState(new Date().toISOString().split('T')[0]);
+/** 길드원 직접 등록 (보통은 디스코드 봇이 자동 등록) */
+export default function AdminMemberForm({ onClose, onAddMember }: Props) {
+  const [nickname, setNickname] = useState('');
+  const [joinedAt, setJoinedAt] = useState(todayKST);
   const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    const nickname = newNickname.trim();
-    if (!nickname || submitting) return;
-
+    if (!nickname.trim() || submitting) return;
     setSubmitting(true);
-    const ok = await onAddMember({ nickname, joined_at: newJoinedAt });
+    setError('');
+    const result = await onAddMember({ nickname: nickname.trim(), joined_at: joinedAt });
     setSubmitting(false);
-    if (ok) setNewNickname(''); // 실패 시 입력값 유지
+    if (result.ok) onClose();
+    else setError(result.message); // 입력값은 그대로 유지
   };
 
   return (
-    <div className="bg-stone-900 p-4 sm:p-6 rounded-2xl shadow-lg border border-stone-800">
-      <h2 className="text-base sm:text-lg font-bold text-stone-100 mb-4 flex items-center gap-2">
-        <PlusCircle className="w-5 h-5 text-amber-500" /> 신규 길드원 수동 등록
-      </h2>
-      <form onSubmit={handleSubmit} className="flex flex-col md:flex-row gap-3 sm:gap-4">
-        <input
-          type="text"
-          placeholder="테런 닉네임 입력"
-          value={newNickname}
-          onChange={(e) => setNewNickname(e.target.value)}
-          className="flex-1 w-full px-4 py-3 md:py-2.5 rounded-xl bg-stone-950 border border-stone-800 text-stone-100 placeholder-stone-500 focus:outline-none focus:ring-2 focus:ring-amber-500/50 font-medium text-sm transition-all"
-        />
-        <input
-          type="date"
-          value={newJoinedAt}
-          onChange={(e) => setNewJoinedAt(e.target.value)}
-          className="w-full md:w-auto px-4 py-3 md:py-2.5 rounded-xl bg-stone-950 border border-stone-800 text-stone-300 focus:outline-none focus:ring-2 focus:ring-amber-500/50 font-medium text-sm transition-all [color-scheme:dark]"
-        />
-        <button
-          type="submit"
-          className="w-full md:w-auto px-6 py-3 md:py-2.5 bg-amber-600 hover:bg-amber-500 text-white font-bold rounded-xl shadow-lg shadow-amber-900/20 transition-colors text-sm whitespace-nowrap"
-        >
-          길드원 등록
+    <AdminDialog
+      onClose={onClose}
+      locked={submitting}
+      size="max-w-md"
+      title="길드원 등록"
+      description="새싹 등급으로 등록됩니다. 디스코드로 들어온 길드원은 봇이 자동으로 등록해요."
+    >
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <label className="block text-[13px] text-stone-300">
+          테런 닉네임
+          <input autoFocus required maxLength={30} value={nickname} onChange={(e) => setNickname(e.target.value)} className={`${FIELD} mt-1.5`} />
+        </label>
+        <label className="block text-[13px] text-stone-300">
+          가입일
+          <input type="date" required value={joinedAt} onChange={(e) => setJoinedAt(e.target.value)} className={`${FIELD} mt-1.5`} />
+        </label>
+        {error && <p role="alert" className="text-sm text-rose-300 break-keep">{error}</p>}
+        <button type="submit" disabled={submitting || !nickname.trim()} className={`${BUTTON.primary} w-full`}>
+          {submitting ? '등록 중...' : '등록'}
         </button>
       </form>
-    </div>
+    </AdminDialog>
   );
 }

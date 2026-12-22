@@ -1,19 +1,45 @@
 // app/admin/components/AdminMemberTable.tsx
-import React, { useState, useEffect, useMemo } from 'react';
-import { Search, Clock, CheckCircle2, UserX, FileText, Download, ChevronLeft, ChevronRight, ArrowUpDown } from 'lucide-react';
-import { getDaysSinceJoined, getDaysSinceLastPromotion, getPromotionInfo } from '../utils';
-import { GuildMember, AdminStatsData } from '../types';
+'use client';
+
+import { useDeferredValue, useMemo, useState } from 'react';
+import { AlertTriangle, Award, Download, Minus, Moon, Plus, UserX, Users } from 'lucide-react';
 import { toast } from 'sonner';
+import type { ActionResult } from '@/app/lib/adminAction';
+import type { GuildMember, MemberPatch } from '../types';
+import { getDaysSinceJoined, getPromotionStatus, isBreakOverdue, RANK_META, RANKS, toKstDate, todayKST } from '../utils';
+import { useConfirm } from './AdminDialog';
 import MemberDetailModal from './MemberDetailModal';
+import { BUTTON, EmptyState, FIELD, PANEL, Pager, SearchField, StatFilter } from './ui';
 
 interface Props {
   members: GuildMember[];
-  stats: AdminStatsData;
-  onPromote: (id: string) => void;
-  onWarningChange: (id: string, currentWarning: number, delta: number) => void;
-  onUpdateMember: (id: string, updatedData: Partial<GuildMember>) => void;
-  onDeleteMember: (id: string) => void;
+  onPromote: (id: string) => Promise<ActionResult<GuildMember>>;
+  onWarningChange: (id: string, delta: number) => Promise<ActionResult<GuildMember>>;
+  onUpdateMember: (id: string, patch: MemberPatch) => Promise<ActionResult<GuildMember>>;
+  onDeleteMember: (id: string) => Promise<ActionResult<string>>;
 }
+
+const PAGE_SIZE = 10;
+const WARNING_LIMIT = 3;
+
+type Filter = 'all' | 'promotions' | 'warnings' | 'breaks' | 'blacklists';
+
+const FILTERS: Record<Filter, (m: GuildMember) => boolean> = {
+  all: (m) => !m.is_blacklisted,
+  promotions: (m) => getPromotionStatus(m)?.eligible === true,
+  warnings: (m) => !m.is_blacklisted && m.warning_count >= 2,
+  breaks: (m) => !m.is_blacklisted && m.is_on_break,
+  blacklists: (m) => m.is_blacklisted === true,
+};
+
+const SORTS = {
+  joinDesc: { label: '최근 가입순', compare: (a: GuildMember, b: GuildMember) => toKstDate(b.joined_at).localeCompare(toKstDate(a.joined_at)) },
+  joinAsc: { label: '오래된 가입순', compare: (a: GuildMember, b: GuildMember) => toKstDate(a.joined_at).localeCompare(toKstDate(b.joined_at)) },
+  rankDesc: { label: '높은 등급순', compare: (a: GuildMember, b: GuildMember) => RANK_META[b.rank].weight - RANK_META[a.rank].weight },
+  rankAsc: { label: '낮은 등급순', compare: (a: GuildMember, b: GuildMember) => RANK_META[a.rank].weight - RANK_META[b.rank].weight },
+  nameAsc: { label: '이름순', compare: (a: GuildMember, b: GuildMember) => a.nickname.localeCompare(b.nickname, 'ko') },
+} as const;
+type SortKey = keyof typeof SORTS;
 
 /** CSV 셀 이스케이프: 수식 실행(=, +, -, @) 방지 + 따옴표 처리 */
 const csvCell = (value: string): string => {
@@ -21,345 +47,225 @@ const csvCell = (value: string): string => {
   return `"${safe.replace(/"/g, '""')}"`;
 };
 
-const ITEMS_PER_PAGE = 10; // 한 페이지당 보여줄 길드원 수
+function promotionText(m: GuildMember): string {
+  if (m.is_blacklisted) return '제명';
+  const promo = getPromotionStatus(m);
+  if (!promo) return '자동 등업 없음';
+  return promo.eligible ? '조건 충족' : `${promo.daysLeft}일 남음`;
+}
 
-const RANK_WEIGHT: Record<GuildMember['rank'], number> = {
-  '부대장': 5,
-  '명예 밤콩': 4,
-  '알밤콩': 3,
-  '밤콩': 2,
-  '새싹': 1
-};
-type SortOption = 'joinDesc' | 'joinAsc' | 'rankDesc' | 'rankAsc';
+function exportCsv(members: GuildMember[]) {
+  const headers = ['닉네임', '현재 등급', '가입일', '활동 기간', '등업 상태', '경고 횟수', '휴식 여부', '복귀 예정일', '관리 메모', '블랙리스트 여부', '제명 사유'];
+  const rows = members.map((m) =>
+    [
+      m.nickname, m.rank, toKstDate(m.joined_at), `${getDaysSinceJoined(m.joined_at)}일 차`, promotionText(m), String(m.warning_count),
+      m.is_on_break ? '휴식 중' : '활동 중', m.break_end_date || '-', m.memo || '', m.is_blacklisted ? 'Y' : 'N', m.blacklist_reason || '',
+    ].map(csvCell).join(','),
+  );
+  const blob = new Blob(['\uFEFF' + [headers.join(','), ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `밤콩길드_명단백업_${todayKST()}.csv`;
+  link.click();
+  URL.revokeObjectURL(url);
+  toast.success(`길드원 ${members.length}명의 명단을 내려받았습니다.`);
+}
 
-export default function AdminMemberTable({ members, stats, onPromote, onWarningChange, onUpdateMember, onDeleteMember }: Props) {
-  const [searchInput, setSearchInput] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [selectedTab, setSelectedTab] = useState<'all' | 'promotions' | 'warnings' | 'breaks' | 'blacklists'>('all');
-  const [selectedMember, setSelectedMember] = useState<GuildMember | null>(null);
-  const [currentPage, setCurrentPage] = useState(1);
-  const [filterRank, setFilterRank] = useState('전체');
-  const [sortBy, setSortBy] = useState<SortOption>('joinDesc');
+/** xl 이상은 표처럼 한 줄, 그 아래는 카드로 접힘 (가로 스크롤 없음) */
+const ROW_GRID = 'xl:grid xl:grid-cols-[minmax(0,1.3fr)_148px_130px_120px_156px_minmax(0,1.2fr)_120px] xl:items-center xl:gap-4';
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearch(searchInput);
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [searchInput]);
+export default function AdminMemberTable({ members, onPromote, onWarningChange, onUpdateMember, onDeleteMember }: Props) {
+  const [query, setQuery] = useState('');
+  const deferredQuery = useDeferredValue(query);
+  const [filter, setFilter] = useState<Filter>('all');
+  const [rankFilter, setRankFilter] = useState<GuildMember['rank'] | ''>('');
+  const [sort, setSort] = useState<SortKey>('joinDesc');
+  const [page, setPage] = useState(1);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const { confirm, confirmDialog } = useConfirm();
 
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [debouncedSearch, selectedTab, filterRank, sortBy]);
-
-  const rankCounts = useMemo(() => {
-    return members.reduce((acc, member) => {
-      if (!member.is_blacklisted) {
-        acc[member.rank] = (acc[member.rank] || 0) + 1;
-      }
-      return acc;
-    }, {} as Record<string, number>);
+  const counts = useMemo(() => {
+    const month = todayKST().slice(0, 7);
+    const active = members.filter(FILTERS.all);
+    return {
+      all: active.length,
+      promotions: members.filter(FILTERS.promotions).length,
+      warnings: members.filter(FILTERS.warnings).length,
+      breaks: members.filter(FILTERS.breaks).length,
+      blacklists: members.filter(FILTERS.blacklists).length,
+      newThisMonth: active.filter((m) => toKstDate(m.joined_at).startsWith(month)).length,
+      overdue: active.filter(isBreakOverdue).length,
+    };
   }, [members]);
 
-  const handleExportCSV = () => {
-    if (members.length === 0) {
-      toast.error('백업할 길드원 데이터가 없습니다. 🌰');
-      return;
-    }
+  const visible = useMemo(() => {
+    const q = deferredQuery.trim().toLowerCase();
+    return members
+      .filter((m) => FILTERS[filter](m) && (!rankFilter || m.rank === rankFilter) && (!q || m.nickname.toLowerCase().includes(q)))
+      .sort(SORTS[sort].compare);
+  }, [members, deferredQuery, filter, rankFilter, sort]);
 
-    const headers = ['닉네임', '현재 등급', '가입일', '활동 기간', '등업 상태', '경고 횟수', '휴식 여부', '복귀 예정일', '관리 메모', '블랙리스트 여부', '제명 사유'];
-    
-    const rows = members.map((m) => {
-      const daysJoined = getDaysSinceJoined(m.joined_at);
-      const promoInfo = getPromotionInfo(m.rank, m.custom_req_days);
-      const daysSincePromotion = getDaysSinceLastPromotion(m.joined_at, m.last_promoted_at);
-      const isEligible = promoInfo && daysSincePromotion >= promoInfo.reqDays && !m.is_blacklisted;
-      
-      const promotionText = m.is_blacklisted ? '제명' : isEligible ? '조건 충족' : (promoInfo ? `대기 (${promoInfo.reqDays - daysSincePromotion}일 남음)` : '최고 등급');
-      
-      return [
-        csvCell(m.nickname),
-        `"${m.rank}"`,
-        `"${m.joined_at}"`,
-        `"${daysJoined}일 차"`,
-        `"${promotionText}"`,
-        `"${m.warning_count}"`,
-        `"${m.is_on_break ? '휴식 중' : '활동 중'}"`,
-        `"${m.break_end_date || '-'}"`,
-        csvCell(m.memo || ''),
-        `"${m.is_blacklisted ? 'Y' : 'N'}"`,
-        csvCell(m.blacklist_reason || ''),
-      ].join(',');
-    });
+  const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages); // 승급·삭제로 마지막 페이지가 비어도 빈 화면이 나오지 않게
+  const rows = visible.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const selected = members.find((m) => m.id === selectedId);
 
-    const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    
-    const todayStr = new Date().toISOString().split('T')[0];
-    link.href = url;
-    link.setAttribute('download', `밤콩길드_명단백업_${todayStr}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    toast.success(`길드원 명단 백업 완료!`);
+  const changeFilter = (next: Filter) => {
+    setFilter(next);
+    setPage(1);
   };
 
-  const filteredAndSortedMembers = useMemo(() => {
-    let result = members.filter((m) => {
-      const matchesSearch = m.nickname.toLowerCase().includes(debouncedSearch.toLowerCase());
-      if (!matchesSearch) return false;
-      if (filterRank !== '전체' && m.rank !== filterRank) return false;
-      if (selectedTab === 'blacklists') return m.is_blacklisted;
-      if (m.is_blacklisted) return false;
-      if (selectedTab === 'promotions') {
-        const promoInfo = getPromotionInfo(m.rank, m.custom_req_days);
-        return promoInfo && getDaysSinceLastPromotion(m.joined_at, m.last_promoted_at) >= promoInfo.reqDays;
-      }
-      if (selectedTab === 'warnings') return m.warning_count >= 2;
-      if (selectedTab === 'breaks') return m.is_on_break;
-      return true;
+  const run = async (id: string, action: () => Promise<ActionResult<GuildMember>>, message?: (m: GuildMember) => string) => {
+    setBusyId(id);
+    const result = await action();
+    setBusyId(null);
+    if (!result.ok) toast.error(result.message);
+    else if (message) toast.success(message(result.data));
+  };
+
+  const handlePromote = async (m: GuildMember, nextRank: string) => {
+    const ok = await confirm({
+      title: `${m.nickname}님을 ${nextRank}(으)로 올릴까요?`,
+      message: '디스코드 역할도 함께 바뀝니다.',
+      confirmLabel: '승급',
     });
+    if (ok) await run(m.id, () => onPromote(m.id), (r) => `${r.nickname}님이 ${r.rank} 등급이 되었습니다.`);
+  };
 
-    // 정렬 로직
-    result.sort((a, b) => {
-      const dateA = new Date(a.joined_at).getTime();
-      const dateB = new Date(b.joined_at).getTime();
-      const rankA = RANK_WEIGHT[a.rank] || 0;
-      const rankB = RANK_WEIGHT[b.rank] || 0;
-
-      switch (sortBy) {
-        case 'joinDesc': return dateB - dateA;
-        case 'joinAsc': return dateA - dateB;
-        case 'rankDesc': return rankB - rankA;
-        case 'rankAsc': return rankA - rankB;
-        default: return 0;
-      }
+  const handleRankChange = async (m: GuildMember, rank: GuildMember['rank']) => {
+    const ok = await confirm({
+      title: `${m.nickname}님의 등급을 바꿀까요?`,
+      message: `${m.rank} → ${rank}\n디스코드 역할도 함께 바뀌고, 등업 대기일은 오늘부터 다시 계산됩니다.`,
+      confirmLabel: '등급 변경',
     });
+    if (ok) await run(m.id, () => onUpdateMember(m.id, { rank, last_promoted_at: todayKST() }), (r) => `${r.nickname}님의 등급을 ${r.rank}(으)로 바꿨습니다.`);
+  };
 
-    return result;
-  }, [members, debouncedSearch, filterRank, selectedTab, sortBy]);
-
-
-  // 📄 페이지네이션 계산 로직
-  const totalPages = Math.ceil(filteredAndSortedMembers.length / ITEMS_PER_PAGE);
-  const paginatedMembers = filteredAndSortedMembers.slice(
-    (currentPage - 1) * ITEMS_PER_PAGE,
-    currentPage * ITEMS_PER_PAGE
-  );
-
-  const blacklistCount = members.filter((m) => m.is_blacklisted).length;
+  const isFiltered = query !== '' || rankFilter !== '' || filter !== 'all';
 
   return (
-    <div className="bg-stone-900 rounded-2xl shadow-xl shadow-black/20 border border-stone-800 overflow-hidden flex flex-col">
-      
-      {/* 📱 모바일 대응 툴바 헤더 */}
-      <div className="p-4 sm:p-5 md:p-6 border-b border-stone-800 flex flex-col gap-4">
-        
-        {/* 탭 버튼들 */}
-        <div className="flex gap-2 overflow-x-auto w-full pb-3 snap-x [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-track]:rounded-full [&::-webkit-scrollbar-track]:bg-stone-950 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-stone-700 hover:[&::-webkit-scrollbar-thumb]:bg-stone-500 transition-colors">
-          <button onClick={() => setSelectedTab('all')} className={`snap-start px-4 py-2.5 sm:py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-colors ${selectedTab === 'all' ? 'bg-amber-600 text-white' : 'bg-stone-800 text-stone-400 hover:bg-stone-700'}`}>전체 ({members.length - blacklistCount})</button>
-          <button onClick={() => setSelectedTab('promotions')} className={`snap-start px-4 py-2.5 sm:py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-colors ${selectedTab === 'promotions' ? 'bg-blue-600 text-white' : 'bg-stone-800 text-stone-400 hover:bg-stone-700'}`}>등업 대상 ({stats.promotionCandidates})</button>
-          <button onClick={() => setSelectedTab('warnings')} className={`snap-start px-4 py-2.5 sm:py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-colors ${selectedTab === 'warnings' ? 'bg-rose-600 text-white' : 'bg-stone-800 text-stone-400 hover:bg-stone-700'}`}>경고 주의 ({stats.warningCount})</button>
-          <button onClick={() => setSelectedTab('breaks')} className={`snap-start px-4 py-2.5 sm:py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-colors ${selectedTab === 'breaks' ? 'bg-purple-600 text-white' : 'bg-stone-800 text-stone-400 hover:bg-stone-700'}`}>휴식 중 ({stats.breakCount})</button>
-          <button onClick={() => setSelectedTab('blacklists')} className={`snap-start px-4 py-2.5 sm:py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-colors flex items-center gap-1 ${selectedTab === 'blacklists' ? 'bg-red-950 border border-red-600 text-red-400' : 'bg-stone-800 text-stone-500 hover:bg-stone-700'}`}>
-            <UserX className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> 블랙리스트 ({blacklistCount})
-          </button>
-        </div>
+    <>
+      <div role="group" aria-label="길드원 분류" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3 max-sm:[&>:first-child]:col-span-2">
+        <StatFilter label="전체 길드원" value={counts.all} hint={`이번 달 신규 ${counts.newThisMonth}명`} Icon={Users} tone="text-amber-400" active={filter === 'all'} onClick={() => changeFilter('all')} />
+        <StatFilter label="등업 대상" value={counts.promotions} hint="대기일을 채운 길드원" Icon={Award} tone="text-sky-400" active={filter === 'promotions'} onClick={() => changeFilter('promotions')} />
+        <StatFilter label="경고 2회 이상" value={counts.warnings} hint={`${WARNING_LIMIT}회가 기준`} Icon={AlertTriangle} tone="text-rose-400" active={filter === 'warnings'} onClick={() => changeFilter('warnings')} />
+        <StatFilter label="휴식 중" value={counts.breaks} hint={counts.overdue ? `복귀일 지남 ${counts.overdue}명` : '복귀일 지난 사람 없음'} Icon={Moon} tone="text-violet-400" active={filter === 'breaks'} onClick={() => changeFilter('breaks')} />
+        <StatFilter label="블랙리스트" value={counts.blacklists} hint="전체 인원에서 제외" Icon={UserX} tone="text-stone-400" active={filter === 'blacklists'} onClick={() => changeFilter('blacklists')} />
+      </div>
 
-        {/* 검색 및 다운로드 버튼 */}
-        <div className="flex flex-col sm:flex-row items-center gap-2 sm:gap-3 w-full">
-          <select 
-            value={filterRank} 
-            onChange={(e) => setFilterRank(e.target.value)}
-            className="w-full sm:w-auto px-3 py-3 sm:py-2.5 bg-stone-900 border border-stone-800 text-stone-200 text-sm rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500/50 font-bold cursor-pointer [color-scheme:dark] shrink-0"
-          >
-            <option value="전체">전체 등급 ({members.length - blacklistCount})</option>
-            <option value="새싹">🌱 새싹 ({rankCounts['새싹'] || 0})</option>
-            <option value="밤콩">🫘 밤콩 ({rankCounts['밤콩'] || 0})</option>
-            <option value="알밤콩">🌰 알밤콩 ({rankCounts['알밤콩'] || 0})</option>
-            <option value="명예 밤콩">👑 명예 밤콩 ({rankCounts['명예 밤콩'] || 0})</option>
-            <option value="부대장">⭐ 부대장 ({rankCounts['부대장'] || 0})</option>
-          </select>
-
-          <div className="relative w-full sm:w-auto shrink-0">
-            <ArrowUpDown className="w-4 h-4 text-stone-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SortOption)}
-              className="w-full sm:w-auto pl-9 pr-3 py-3 sm:py-2.5 bg-stone-900 border border-stone-800 text-stone-200 text-sm rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500/50 font-bold cursor-pointer [color-scheme:dark]"
-            >
-              <option value="joinDesc">가입일 (최신순)</option>
-              <option value="joinAsc">가입일 (오래된순)</option>
-              <option value="rankDesc">등급 (높은순)</option>
-              <option value="rankAsc">등급 (낮은순)</option>
+      <section aria-label="길드원 목록" className={`${PANEL} overflow-hidden`}>
+        <div className="p-3 sm:p-4 flex flex-col lg:flex-row gap-2.5 border-b border-white/[0.08]">
+          <SearchField value={query} onChange={(v) => { setQuery(v); setPage(1); }} placeholder="닉네임 검색" />
+          <div className="flex gap-2.5">
+            <select aria-label="등급" value={rankFilter} onChange={(e) => { setRankFilter(e.target.value as GuildMember['rank'] | ''); setPage(1); }} className={`${FIELD} lg:w-36`}>
+              <option value="">모든 등급</option>
+              {RANKS.map((r) => <option key={r} value={r}>{RANK_META[r].emoji} {r}</option>)}
             </select>
+            <select aria-label="정렬" value={sort} onChange={(e) => { setSort(e.target.value as SortKey); setPage(1); }} className={`${FIELD} lg:w-36`}>
+              {(Object.keys(SORTS) as SortKey[]).map((k) => <option key={k} value={k}>{SORTS[k].label}</option>)}
+            </select>
+            <button type="button" onClick={() => exportCsv(members)} disabled={members.length === 0} aria-label="명단 CSV로 내려받기" className={`${BUTTON.neutral} shrink-0 max-sm:px-3`}>
+              <Download className="w-4 h-4" aria-hidden /> <span className="hidden sm:inline">CSV</span>
+            </button>
           </div>
-
-          <div className="relative flex-1 w-full">
-            <Search className="w-4 h-4 text-stone-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input type="text" placeholder="닉네임 검색..." value={searchInput} onChange={(e) => setSearchInput(e.target.value)} className="w-full pl-10 pr-4 py-3 sm:py-2.5 bg-stone-950 border border-stone-800 rounded-xl text-sm text-stone-100 placeholder-stone-500 focus:outline-none focus:ring-2 focus:ring-amber-500/50 font-medium transition-all" />
-          </div>
-          <button onClick={handleExportCSV} title="CSV 다운로드" className="px-4 py-3 sm:py-2.5 bg-stone-800 hover:bg-emerald-600/20 text-stone-300 hover:text-emerald-400 border border-stone-700 hover:border-emerald-500/40 rounded-xl text-sm sm:text-xs font-bold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0">
-            <Download className="w-4 h-4" />
-            <span className="hidden sm:inline">CSV 백업</span>
-          </button>
         </div>
 
-      </div>
-
-      {/* 📱 명단 테이블 */}
-      <div className="overflow-x-auto relative pb-3 [&::-webkit-scrollbar]:h-2 [&::-webkit-scrollbar-track]:rounded-full [&::-webkit-scrollbar-track]:bg-stone-950/50 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-stone-700 hover:[&::-webkit-scrollbar-thumb]:bg-stone-500 transition-colors">
-        <div className="absolute right-0 top-0 bottom-0 w-8 bg-gradient-to-l from-stone-900 to-transparent pointer-events-none md:hidden z-10"></div>
-        
-        <table className="w-full min-w-[900px] text-left border-collapse text-sm relative">
-          <thead>
-            <tr className="bg-stone-950/50 text-stone-400 font-bold border-b border-stone-800">
-              <th className="p-3 sm:p-4 pl-4 sm:pl-6 whitespace-nowrap">닉네임 (클릭시 메모)</th>
-              <th className="p-3 sm:p-4 whitespace-nowrap">현재 등급</th>
-              <th className="p-3 sm:p-4 whitespace-nowrap">가입일 / 경과</th>
-              <th className="p-3 sm:p-4 whitespace-nowrap">등업 상태</th>
-              <th className="p-3 sm:p-4 whitespace-nowrap">경고 스택</th>
-              <th className="p-3 sm:p-4 whitespace-nowrap">상태 / 메모</th>
-              <th className="p-3 sm:p-4 pr-4 sm:pr-6 text-right whitespace-nowrap">관리</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-stone-800 font-medium text-stone-300">
-            {paginatedMembers.map((member) => {
-              const daysJoined = getDaysSinceJoined(member.joined_at);
-              const daysSincePromotion = getDaysSinceLastPromotion(member.joined_at, member.last_promoted_at);
-              
-              const promoInfo = getPromotionInfo(member.rank, member.custom_req_days);
-              const isEligible = promoInfo && daysSincePromotion >= promoInfo.reqDays && !member.is_blacklisted;
-
-              return (
-                <tr key={member.id} className="hover:bg-stone-800/50 transition-colors">
-                  <td className="p-3 sm:p-4 pl-4 sm:pl-6">
-                    <button onClick={() => setSelectedMember(member)} className="font-bold text-stone-100 hover:text-amber-400 underline decoration-dotted underline-offset-4 text-left flex items-center gap-1.5 group">
-                      {member.nickname}
-                      {member.discord_id && (
-                        <span className="bg-[#5865F2] text-white text-[9px] px-1.5 py-0.5 rounded font-black tracking-wider ml-1">DC</span>
-                      )}
-                      <FileText className="w-3.5 h-3.5 text-stone-500 group-hover:text-amber-400 transition-colors shrink-0" />
-                    </button>
-                  </td>
-                  <td className="p-3 sm:p-4">
-                    <select
-                      value={member.rank}
-                      onChange={(e) => onUpdateMember(member.id, { rank: e.target.value as GuildMember['rank'] })}
-                      className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border bg-stone-950 focus:outline-none cursor-pointer [color-scheme:dark] ${
-                        member.rank === '새싹' ? 'text-emerald-400 border-emerald-500/30' :
-                        member.rank === '밤콩' ? 'text-amber-400 border-amber-500/30' :
-                        member.rank === '알밤콩' ? 'text-orange-400 border-orange-500/30' :
-                        member.rank === '명예 밤콩' ? 'text-purple-400 border-purple-500/30' :
-                        'text-yellow-400 border-yellow-500/30 shadow-[0_0_8px_rgba(234,179,8,0.2)]'
-                      }`}
-                    >
-                      <option value="새싹">🌱 새싹</option>
-                      <option value="밤콩">🫘 밤콩</option>
-                      <option value="알밤콩">🌰 알밤콩</option>
-                      <option value="명예 밤콩">👑 명예 밤콩</option>
-                      <option value="부대장">⭐ 부대장</option>
-                    </select>
-                  </td>
-                  <td className="p-3 sm:p-4 whitespace-nowrap">
-                    <div className="text-stone-300">{member.joined_at}</div>
-                    <div className="text-[11px] sm:text-xs text-stone-500 font-normal mt-0.5">총 {daysJoined}일 / 갱신 {daysSincePromotion}일</div>
-                  </td>
-                  <td className="p-3 sm:p-4 whitespace-nowrap">
-                    {member.is_blacklisted ? (
-                      <span className="px-2.5 py-1 rounded-lg text-xs font-bold bg-rose-950 text-rose-400 border border-rose-800">🚫 제명됨</span>
-                    ) : isEligible ? (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold bg-blue-500/10 text-blue-400 border border-blue-500/20 animate-pulse"><Clock className="w-3.5 h-3.5" /> 조건 충족</span>
-                    ) : promoInfo ? (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold bg-stone-800 text-stone-400 border border-stone-700">대기 ({promoInfo.reqDays - daysSincePromotion}일 남음)</span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"><CheckCircle2 className="w-3.5 h-3.5" /> 최고 등급</span>
-                    )}
-                  </td>
-                  <td className="p-3 sm:p-4">
-                    <div className="flex items-center gap-2">
-                      <span className={`px-2 py-1 rounded text-xs font-bold border ${member.warning_count >= 3 ? 'bg-rose-500 text-white font-black border-rose-600 shadow-[0_0_10px_rgba(244,63,94,0.5)]' : member.warning_count >= 2 ? 'bg-rose-500/20 text-rose-400 border-rose-500/30' : 'bg-stone-800 text-stone-400 border-stone-700'}`}>{member.warning_count} / 3</span>
-                      <div className="flex gap-1">
-                        <button onClick={() => onWarningChange(member.id, member.warning_count, 1)} className="w-6 h-6 flex items-center justify-center bg-stone-800 hover:bg-rose-500/20 text-stone-400 hover:text-rose-400 border border-stone-700 hover:border-rose-500/30 rounded text-sm transition-colors">+</button>
-                        <button onClick={() => onWarningChange(member.id, member.warning_count, -1)} className="w-6 h-6 flex items-center justify-center bg-stone-800 hover:bg-stone-700 text-stone-400 border border-stone-700 rounded text-sm transition-colors">-</button>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="p-3 sm:p-4 max-w-[150px] sm:max-w-[200px] truncate">
-                    {member.is_blacklisted ? (
-                      <span className="text-xs text-rose-400 font-medium">사유: {member.blacklist_reason || '미입력'}</span>
-                    ) : member.is_on_break ? (
-                      <span className="text-xs text-purple-400 font-medium">🌙 ~{member.break_end_date} 복귀</span>
-                    ) : (
-                      <span className="text-xs text-stone-500 truncate block">{member.memo || '-'}</span>
-                    )}
-                  </td>
-                  <td className="p-3 sm:p-4 pr-4 sm:pr-6 text-right">
-                    {isEligible && promoInfo && (
-                      <button onClick={() => onPromote(member.id)} className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold rounded-lg transition-colors shadow-lg shadow-blue-900/20 border border-blue-500 whitespace-nowrap">
-                        [{promoInfo.nextRank}] 승급
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-        {filteredAndSortedMembers.length === 0 && <div className="text-center py-16 text-stone-500 font-medium text-sm">일치하는 길드원이 없습니다.</div>}
-      </div>
-
-      {/* 📄 하단 페이지네이션 UI */}
-      {totalPages > 1 && (
-        <div className="flex items-center justify-between px-4 sm:px-6 py-4 bg-stone-950/50 border-t border-stone-800">
-          <p className="text-xs text-stone-500 font-medium">
-            총 <span className="text-stone-300 font-bold">{filteredAndSortedMembers.length}</span>명 중 <span className="text-stone-300 font-bold">{(currentPage - 1) * ITEMS_PER_PAGE + 1}</span>-
-            <span className="text-stone-300 font-bold">{Math.min(currentPage * ITEMS_PER_PAGE, filteredAndSortedMembers.length)}</span>명 표시
-          </p>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              disabled={currentPage === 1}
-              className="p-1.5 rounded-lg bg-stone-900 border border-stone-800 text-stone-400 hover:text-amber-400 hover:bg-stone-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-            >
-              <ChevronLeft className="w-5 h-5" />
-            </button>
-            <div className="flex gap-1.5">
-              {Array.from({ length: totalPages }).map((_, i) => (
-                <button
-                  key={i}
-                  onClick={() => setCurrentPage(i + 1)}
-                  className={`w-8 h-8 flex items-center justify-center rounded-lg text-xs font-bold transition-colors ${
-                    currentPage === i + 1 
-                      ? 'bg-amber-600 text-white shadow-lg shadow-amber-900/20' 
-                      : 'bg-stone-900 border border-stone-800 text-stone-400 hover:bg-stone-800 hover:text-stone-200'
-                  }`}
-                >
-                  {i + 1}
-                </button>
-              ))}
+        {rows.length === 0 ? (
+          <EmptyState
+            message={isFiltered ? '조건에 맞는 길드원이 없습니다.' : '등록된 길드원이 없습니다.'}
+            action={isFiltered && (
+              <button type="button" className={BUTTON.neutral} onClick={() => { setQuery(''); setRankFilter(''); changeFilter('all'); }}>필터 지우기</button>
+            )}
+          />
+        ) : (
+          <>
+            <div aria-hidden className={`hidden ${ROW_GRID} px-5 py-2.5 text-xs text-stone-400 border-b border-white/[0.08]`}>
+              <span>닉네임</span><span>등급</span><span>가입</span><span>다음 등업</span><span>경고</span><span>상태·메모</span><span />
             </div>
-            <button
-              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-              disabled={currentPage === totalPages}
-              className="p-1.5 rounded-lg bg-stone-900 border border-stone-800 text-stone-400 hover:text-amber-400 hover:bg-stone-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-            >
-              <ChevronRight className="w-5 h-5" />
-            </button>
-          </div>
-        </div>
-      )}
+            <ul className="divide-y divide-white/[0.06]">
+              {rows.map((m) => {
+                const promo = getPromotionStatus(m);
+                const busy = busyId === m.id;
+                return (
+                  <li key={m.id} className={`${ROW_GRID} flex flex-wrap items-center gap-x-4 gap-y-3 px-4 sm:px-5 py-3.5 transition-opacity ${busy ? 'opacity-50' : ''}`}>
+                    <div className="min-w-0 max-xl:flex-1 max-xl:basis-1/2">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedId(m.id)}
+                        className="max-w-full inline-flex items-center gap-2 py-1.5 text-base text-stone-50 hover:text-amber-300 transition-colors"
+                      >
+                        <span className="truncate underline decoration-white/25 underline-offset-4">{m.nickname}</span>
+                        <span className="sr-only">상세 정보 열기</span>
+                      </button>
+                      {!m.discord_id && <span className="block text-xs text-stone-400">디스코드 미연결</span>}
+                    </div>
 
-      {selectedMember && (
-        <MemberDetailModal
-          member={selectedMember}
-          onClose={() => setSelectedMember(null)}
-          onSave={onUpdateMember}
-          onDelete={onDeleteMember}
-        />
+                    <select
+                      aria-label={`${m.nickname} 등급`}
+                      value={m.rank}
+                      disabled={busy}
+                      onChange={(e) => handleRankChange(m, e.target.value as GuildMember['rank'])}
+                      className={`${FIELD} w-36! xl:w-full! ${RANK_META[m.rank].tone}`}
+                    >
+                      {RANKS.map((r) => <option key={r} value={r} className="text-stone-100">{RANK_META[r].emoji} {r}</option>)}
+                    </select>
+
+                    <div className="text-sm tabular-nums">
+                      <span className="text-stone-200">{getDaysSinceJoined(m.joined_at)}일째</span>
+                      <span className="max-xl:ml-1.5 xl:block text-xs text-stone-400">{toKstDate(m.joined_at)}</span>
+                    </div>
+
+                    <div className="text-sm">
+                      {m.is_blacklisted ? <span className="text-rose-300">제명됨</span>
+                        : !promo ? <span className="text-stone-400">자동 등업 없음</span>
+                        : promo.eligible ? <span className="text-sky-300">조건 충족</span>
+                        : <span className="text-stone-300 tabular-nums">{promo.daysLeft}일 남음</span>}
+                    </div>
+
+                    <div className="flex items-center gap-1.5" role="group" aria-label={`${m.nickname} 경고 ${m.warning_count}회`}>
+                      <button type="button" aria-label="경고 1회 줄이기" disabled={busy || m.warning_count <= 0} onClick={() => run(m.id, () => onWarningChange(m.id, -1))} className="grid place-items-center w-10 h-10 rounded-lg text-stone-300 enabled:hover:bg-white/10 disabled:opacity-30 transition-colors">
+                        <Minus className="w-4 h-4" aria-hidden />
+                      </button>
+                      <span className={`min-w-12 text-center text-sm tabular-nums ${m.warning_count >= WARNING_LIMIT ? 'text-rose-300' : m.warning_count === 2 ? 'text-amber-300' : m.warning_count ? 'text-stone-200' : 'text-stone-400'}`}>
+                        경고 {m.warning_count}
+                      </span>
+                      <button type="button" aria-label="경고 1회 추가" disabled={busy} onClick={() => run(m.id, () => onWarningChange(m.id, 1), (r) => `${r.nickname}님 경고 ${r.warning_count}회`)} className="grid place-items-center w-10 h-10 rounded-lg text-stone-300 enabled:hover:bg-rose-500/20 enabled:hover:text-rose-300 disabled:opacity-30 transition-colors">
+                        <Plus className="w-4 h-4" aria-hidden />
+                      </button>
+                    </div>
+
+                    <div className="min-w-0 max-xl:basis-full text-[13px] text-stone-400 empty:hidden xl:empty:block">
+                      {m.is_blacklisted && <p className="truncate text-rose-300">사유: {m.blacklist_reason || '미입력'}</p>}
+                      {!m.is_blacklisted && m.is_on_break && (
+                        <p className={isBreakOverdue(m) ? 'text-amber-300' : 'text-violet-300'}>
+                          {isBreakOverdue(m) ? `복귀 예정일 지남 (${toKstDate(m.break_end_date)})` : m.break_end_date ? `휴식 중, ${toKstDate(m.break_end_date)} 복귀` : '휴식 중, 복귀일 미정'}
+                        </p>
+                      )}
+                      {m.memo && <p className="truncate" title={m.memo}>{m.memo}</p>}
+                    </div>
+
+                    <div className="max-xl:ml-auto xl:text-right empty:hidden xl:empty:block">
+                      {promo?.eligible && (
+                        <button type="button" disabled={busy} onClick={() => handlePromote(m, promo.nextRank)} className={`${BUTTON.primary} px-3!`}>
+                          {promo.nextRank} 승급
+                        </button>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        )}
+        <Pager page={safePage} totalPages={totalPages} total={visible.length} pageSize={PAGE_SIZE} onChange={setPage} />
+      </section>
+
+      {selected && (
+        <MemberDetailModal key={selected.id} member={selected} onClose={() => setSelectedId(null)} onSave={onUpdateMember} onDelete={onDeleteMember} />
       )}
-    </div>
+      {confirmDialog}
+    </>
   );
 }

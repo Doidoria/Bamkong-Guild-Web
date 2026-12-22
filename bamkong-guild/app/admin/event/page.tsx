@@ -2,10 +2,14 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import Link from 'next/link';
 import { toast } from 'sonner';
-import { ArrowLeft, Check, RefreshCw, RotateCcw, Save, Search, Send, Shuffle, Trophy } from 'lucide-react';
+import { Check, RotateCcw, Save, Send, Shuffle, Trophy } from 'lucide-react';
 import { mainEvent } from '@/app/events/data/eventData';
+import { safeAction } from '../safeAction';
+import { todayKST } from '../utils';
+import AdminShell from '../components/AdminShell';
+import { useConfirm } from '../components/AdminDialog';
+import { BUTTON, EmptyState, LoadingRows, PANEL, RefreshButton, SearchField } from '../components/ui';
 import {
   loadScoreboard, resetScoreboard, saveRound, sendFinalResult, type EventParticipant,
 } from './actions';
@@ -19,6 +23,7 @@ type Drafts = Record<string, Record<string, string>>;
 const ROUND_NUMBERS = Array.from({ length: ROUND_COUNT }, (_, i) => i + 1);
 const ALL_SLOT_KEYS = ROUND_NUMBERS.flatMap(slotKeys);
 const RESET_KEYWORD = '초기화';
+const MEDALS = ['🥇', '🥈', '🥉'] as const;
 
 /** 테스트용 임의값 버튼은 로컬(npm run dev)에서만 표시 */
 const IS_DEV = process.env.NODE_ENV !== 'production';
@@ -71,28 +76,33 @@ export default function EventScorePage() {
   const [drafts, setDrafts] = useState<Drafts>({});
   const [round, setRound] = useState(1);
   const [query, setQuery] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState(false);
   const listRef = useRef<HTMLUListElement>(null);
+  const { confirm, confirmDialog } = useConfirm();
+  const eventId = event?.id;
 
   const load = useCallback(async () => {
-    if (!event) return;
-    setRefreshing(true);
-    const result = await loadScoreboard(event.id);
+    if (!eventId) return;
+    const result = await safeAction(() => loadScoreboard(eventId));
     if (result.ok) {
       setParticipants(result.data.participants);
       setBoard(result.data.board);
       setDrafts(toDrafts(result.data.board));
+      setStatus('ready');
     } else {
       toast.error(result.message);
+      // 이미 화면이 있으면 입력 중이던 내용을 지키고, 첫 조회 실패일 때만 오류 화면
+      setStatus((prev) => (prev === 'ready' ? prev : 'failed'));
     }
-    setLoading(false);
     setRefreshing(false);
-  }, [event]);
+  }, [eventId]);
 
   useEffect(() => {
-    load();
+    // 첫 조회: 상태 변경은 모두 응답이 온 뒤(await 이후)에 일어남
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void load();
   }, [load]);
 
   const dirtyRounds = useMemo(
@@ -153,23 +163,27 @@ export default function EventScorePage() {
     next?.select();
   };
 
-  const handleRefresh = () => {
-    if (dirtyRounds.length && !confirm('저장하지 않은 입력이 사라집니다. 새로고침할까요?')) return;
-    load();
+  const handleRefresh = async () => {
+    if (
+      dirtyRounds.length &&
+      !(await confirm({ title: '저장하지 않은 입력이 사라져요', message: `${dirtyRounds.join(', ')}라운드 입력을 버리고 저장된 값으로 다시 불러옵니다.`, confirmLabel: '버리고 새로고침', danger: true }))
+    ) return;
+    setRefreshing(true);
+    await load();
   };
 
   const handleReset = async () => {
     if (!event) return;
-    const typed = prompt(
-      `모든 라운드 점수와 전송 기록이 삭제되고 되돌릴 수 없습니다.\n계속하려면 "${RESET_KEYWORD}"를 입력하세요.`,
-    );
-    if (typed === null) return;
-    if (typed.trim() !== RESET_KEYWORD) {
-      toast.error('입력이 일치하지 않아 취소했습니다.');
-      return;
-    }
+    const ok = await confirm({
+      title: '점수판을 초기화할까요?',
+      message: '모든 라운드 점수와 전송 기록이 삭제되고 되돌릴 수 없습니다. 이미 디스코드에 보낸 메시지는 남습니다.',
+      confirmLabel: '점수판 초기화',
+      danger: true,
+      keyword: RESET_KEYWORD,
+    });
+    if (!ok) return;
     setBusy(true);
-    const result = await resetScoreboard(event.id);
+    const result = await safeAction(() => resetScoreboard(event.id));
     setBusy(false);
     if (!result.ok) {
       toast.error(result.message);
@@ -181,298 +195,246 @@ export default function EventScorePage() {
     toast.success('점수판을 초기화했습니다.');
   };
 
-  const handleFillRandom = () => {
+  const handleFillRandom = async () => {
     if (participants.length === 0) {
       toast.error('참가 대상이 없습니다.');
       return;
     }
-    if (!confirm('모든 라운드의 입력칸을 임의 순위로 덮어씁니다. (저장 전까지 DB에는 반영되지 않음)')) return;
+    if (!(await confirm({ title: '임의 순위로 채울까요?', message: '모든 라운드의 입력칸을 덮어씁니다. 저장하기 전에는 DB에 반영되지 않습니다.', confirmLabel: '채우기' }))) return;
     setDrafts(randomDrafts(participants));
-    toast.success('임의 순위를 채웠습니다. 라운드별로 [저장]해야 반영돼요.');
+    toast.success('임의 순위를 채웠습니다. 라운드별로 저장해야 반영돼요.');
   };
 
   const handleSave = async (send: boolean) => {
     if (!event) return;
     if (send) {
-      const message = board.sentRounds.includes(round)
-        ? `${round}라운드 결과는 이미 전송했습니다. 수정된 결과를 다시 전송할까요?`
-        : `${round}라운드 결과를 디스코드에 전송할까요?`;
-      if (!confirm(message)) return;
+      const resend = board.sentRounds.includes(round);
+      const ok = await confirm({
+        title: resend ? `${round}라운드 결과를 다시 보낼까요?` : `${round}라운드 결과를 보낼까요?`,
+        message: `입력한 ${enteredCount}명의 순위를 저장하고 디스코드 이벤트 채널에 올립니다.${resend ? '\n이미 보낸 메시지는 그대로 남고 새 메시지가 하나 더 올라갑니다.' : ''}`,
+        confirmLabel: '저장하고 보내기',
+      });
+      if (!ok) return;
     }
     setBusy(true);
-    const result = await saveRound(event.id, round, currentRanks, send);
+    const result = await safeAction(() => saveRound(event.id, round, currentRanks, send));
     setBusy(false);
     if (!result.ok) {
       toast.error(result.message);
       return;
     }
     setBoard(result.data);
-    toast.success(send ? `${round}라운드 결과를 전송했습니다! 📢` : `${round}라운드를 저장했습니다.`);
+    toast.success(send ? `${round}라운드 결과를 디스코드에 보냈습니다.` : `${round}라운드를 저장했습니다.`);
   };
 
   const handleFinal = async () => {
     if (!event) return;
-    if (dirtyRounds.length) {
-      toast.error(`${dirtyRounds.join(', ')}라운드에 저장하지 않은 입력이 있습니다.`);
-      return;
-    }
-    const message = board.finalSentAt
-      ? '최종 결과를 이미 전송했습니다. 다시 전송할까요?'
-      : '최종 결과를 디스코드에 전송할까요?';
-    if (!confirm(message)) return;
+    const ok = await confirm({
+      title: board.finalSentAt ? '최종 결과를 다시 보낼까요?' : '최종 결과를 보낼까요?',
+      message: `합산 순위와 보상·벌칙 대상을 디스코드 이벤트 채널에 올립니다.${board.finalSentAt ? '\n이미 보낸 메시지는 그대로 남습니다.' : ''}`,
+      confirmLabel: '최종 결과 보내기',
+    });
+    if (!ok) return;
     setBusy(true);
-    const result = await sendFinalResult(event.id);
+    const result = await safeAction(() => sendFinalResult(event.id));
     setBusy(false);
     if (!result.ok) {
       toast.error(result.message);
       return;
     }
     setBoard(result.data);
-    toast.success('최종 결과를 전송했습니다! 🏆');
+    toast.success('최종 결과를 디스코드에 보냈습니다.');
   };
 
   if (!event) {
-    return <div className="min-h-screen bg-stone-950 p-10 text-stone-400">진행 중인 이벤트가 없습니다.</div>;
+    return (
+      <AdminShell title="이벤트 점수판">
+        <div className={PANEL}><EmptyState message="등록된 이벤트가 없습니다. eventData.ts에 이벤트를 추가하면 점수판이 만들어집니다." /></div>
+      </AdminShell>
+    );
   }
 
-  if (loading) {
+  if (status !== 'ready') {
     return (
-      <div className="min-h-screen bg-stone-950 flex items-center justify-center font-black text-amber-500">
-        점수판을 불러오는 중... 🌰
-      </div>
+      <AdminShell title={`${event.title} 점수판`}>
+        <div className={PANEL}>
+          {status === 'loading' ? <LoadingRows rows={8} /> : (
+            <EmptyState
+              message="점수판을 불러오지 못했습니다."
+              action={<button type="button" className={BUTTON.primary} onClick={() => { setStatus('loading'); void load(); }}>다시 시도</button>}
+            />
+          )}
+        </div>
+      </AdminShell>
     );
   }
 
   const roundInfo = event.rounds[round - 1];
+  const isEnded = event.endDate < todayKST();
+  const emptyRounds = ROUND_NUMBERS.filter((r) => !slotKeys(r).some((key) => Object.keys(board.rounds[key] ?? {}).length > 0));
+  const isDirty = dirtyRounds.includes(round);
+
+  /** 최종 전송을 막는 이유 (버튼을 누른 뒤 오류로 알리지 않고 미리 보여줌) */
+  const finalBlocker = dirtyRounds.length
+    ? `${dirtyRounds.join(', ')}라운드를 먼저 저장해 주세요.`
+    : emptyRounds.length
+      ? `${emptyRounds.join(', ')}라운드 순위가 아직 없어요.`
+      : null;
 
   return (
-    <div className="min-h-screen lg:h-dvh lg:overflow-hidden bg-stone-950 p-4 sm:p-6 lg:p-8 font-sans text-stone-300 flex flex-col">
-      <div className="max-w-6xl w-full mx-auto flex flex-col gap-5 flex-1 min-h-0">
-        {/* 헤더 */}
-        <div className="shrink-0 flex flex-col md:flex-row justify-between items-start md:items-end gap-4 border-b border-stone-800 pb-4">
-          <div>
-            <Link href="/admin" className="inline-flex items-center gap-1 text-xs text-stone-500 hover:text-stone-300 mb-2">
-              <ArrowLeft className="w-3.5 h-3.5" /> 관리자 대시보드
-            </Link>
-            <h1 className="text-2xl md:text-3xl font-black text-stone-100">
-              <span className="text-amber-500">🏆</span> {event.title} 점수판
-            </h1>
-            <p className="text-xs sm:text-sm text-stone-400 mt-1">
-              순위 입력(Enter로 다음 사람) → 저장 → 라운드 종료 시 결과 전송. 비워 두면 불참(0점)입니다.
-            </p>
-          </div>
-          
-          <div className="flex items-center gap-2 shrink-0">
-            {IS_DEV && (
-              <button
-                onClick={handleFillRandom}
-                disabled={busy || refreshing}
-                className="flex items-center gap-2 px-4 py-2.5 bg-sky-500/10 hover:bg-sky-500/20 text-sky-400 font-bold rounded-xl border border-sky-500/30 transition-colors disabled:opacity-50"
-              >
-                <Shuffle className="w-4 h-4" /> 임의값
-              </button>
-            )}
-            <button
-              onClick={handleRefresh}
-              disabled={busy || refreshing}
-              className="flex items-center gap-2 px-4 py-2.5 bg-stone-800 hover:bg-stone-700 font-bold rounded-xl border border-stone-700 transition-colors disabled:opacity-50"
-            >
-              <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} /> 새로고침
+    <AdminShell
+      fitScreen
+      title={`${event.title} 점수판`}
+      description={isEnded ? `${event.endDate}에 끝난 이벤트입니다.` : `${event.startDate} 진행 · 참가 대상 ${participants.length}명`}
+      leaveWarning={dirtyRounds.length ? `${dirtyRounds.join(', ')}라운드에 저장하지 않은 순위가 있습니다.` : null}
+      actions={
+        <>
+          {IS_DEV && (
+            <button type="button" onClick={handleFillRandom} disabled={busy || refreshing} className={BUTTON.neutral}>
+              <Shuffle className="w-4 h-4" aria-hidden /> 임의값
             </button>
-            <button
-              onClick={handleReset}
-              disabled={busy || refreshing}
-              className="flex items-center gap-2 px-4 py-2.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 font-bold rounded-xl border border-rose-500/30 transition-colors disabled:opacity-50"
-            >
-              <RotateCcw className="w-4 h-4" /> 초기화
-            </button>
-          </div>
-        </div>
-
-        <div className="grid gap-5 lg:grid-cols-[1fr_380px] lg:grid-rows-[minmax(0,1fr)] flex-1 min-h-0">
-          {/* 라운드 입력 */}
-          <section className="flex flex-col min-h-0 bg-stone-900 border border-stone-800 rounded-2xl overflow-hidden">
-            <div className="shrink-0 flex border-b border-stone-800">
-              {ROUND_NUMBERS.map((r) => (
+          )}
+          <RefreshButton busy={refreshing} disabled={busy} onClick={handleRefresh} />
+          <button type="button" onClick={handleReset} disabled={busy || refreshing} className={BUTTON.danger}>
+            <RotateCcw className="w-4 h-4" aria-hidden /> 초기화
+          </button>
+        </>
+      }
+    >
+      <div className="grid gap-5 lg:gap-4 lg:grid-cols-[minmax(0,1fr)_380px] lg:grid-rows-[minmax(0,1fr)] flex-1 min-h-0">
+        {/* 라운드 입력 */}
+        <section aria-label="순위 입력" className={`${PANEL} flex flex-col min-w-0 min-h-0 lg:overflow-hidden`}>
+          <div role="tablist" aria-label="라운드" className="shrink-0 grid grid-cols-3 border-b border-white/[0.08]">
+            {ROUND_NUMBERS.map((r) => {
+              const sent = board.sentRounds.includes(r);
+              const state = dirtyRounds.includes(r) ? '저장 안 됨' : sent ? '전송함' : emptyRounds.includes(r) ? '입력 전' : '저장됨';
+              return (
                 <button
                   key={r}
+                  type="button"
+                  role="tab"
+                  aria-selected={round === r}
                   onClick={() => setRound(r)}
-                  className={`flex-1 py-3 text-sm font-black flex items-center justify-center gap-1.5 transition-colors ${
-                    round === r
-                      ? 'bg-amber-500/10 text-amber-400 border-b-2 border-amber-500'
-                      : 'text-stone-500 hover:text-stone-300'
-                  }`}
+                  className={`py-2.5 text-center border-b-2 transition-colors ${round === r ? 'border-amber-500 text-amber-300' : 'border-transparent text-stone-300 hover:text-stone-50'}`}
                 >
-                  {r}R
-                  {board.sentRounds.includes(r) && <Check className="w-3.5 h-3.5 text-emerald-400" />}
-                  {dirtyRounds.includes(r) && <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />}
+                  <span className="block text-sm sm:text-base">{r}라운드</span>
+                  <span className={`mt-0.5 inline-flex items-center gap-1 text-xs ${state === '저장 안 됨' ? 'text-amber-300' : state === '전송함' ? 'text-emerald-300' : 'text-stone-400'}`}>
+                    {state === '전송함' && <Check className="w-3 h-3" aria-hidden />}
+                    {state}
+                  </span>
                 </button>
-              ))}
-            </div>
+              );
+            })}
+          </div>
 
-            <div className="shrink-0 p-4 space-y-3">
-              <div className="text-sm font-bold text-stone-200">
-                {roundInfo?.title}
-                {isMulti && <span className="ml-2 text-xs text-amber-400">({currentKeys.length}판 합산)</span>}
-                <span className="ml-2 text-xs text-stone-500">
-                  입력 {enteredCount} / {participants.length}명
-                </span>
-              </div>
-              <div className="relative">
-                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-stone-500" />
-                <input
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="닉네임 검색"
-                  className="w-full pl-9 pr-3 py-2 bg-stone-950 border border-stone-800 rounded-xl text-sm focus:outline-none focus:border-amber-500"
-                />
-              </div>
+          <div className="shrink-0 p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center gap-3">
+            <div className="flex-1 min-w-0">
+              <h2 className="text-base text-stone-50 break-keep">{roundInfo?.title}</h2>
+              <p className="mt-0.5 text-xs text-stone-400 break-keep">
+                {enteredCount}/{participants.length}명 입력{isMulti && ` · ${currentKeys.length}판 점수 합산`} · 빈칸은 불참(0점)
+              </p>
             </div>
+            <div className="flex sm:w-56"><SearchField value={query} onChange={setQuery} placeholder="닉네임 검색" /></div>
+          </div>
 
-            <ul
-              ref={listRef}
-              className={`score-scroll flex-1 min-h-0 max-h-[60vh] lg:max-h-none overflow-y-auto border-t border-stone-800 p-3 grid gap-2 content-start ${
-                isMulti ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2'
-              }`}
-            >
-              {/* 다판 라운드: 판 번호 헤더 */}
-              {isMulti && filtered.length > 0 && (
-                <li className="flex items-center gap-2 px-3 text-[11px] font-bold text-stone-500">
-                  <span className="flex-1">닉네임</span>
-                  {currentKeys.map((key, i) => (
-                    <span key={key} className="w-12 text-center">{i + 1}판</span>
-                  ))}
-                  <span className="w-12 text-right">합계</span>
+          <ul
+            ref={listRef}
+            className={`score-scroll flex-1 min-h-0 lg:overflow-y-auto border-t border-white/[0.08] p-2 sm:p-3 grid gap-x-3 content-start ${isMulti ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2'}`}
+          >
+            {/* 여러 판: 판 번호 머리글 (휴대폰에서는 입력칸 안의 안내로 대신함) */}
+            {isMulti && filtered.length > 0 && (
+              <li aria-hidden className="hidden sm:flex items-center gap-2 px-2 pb-1 text-xs text-stone-400">
+                <span className="flex-1">닉네임</span>
+                {currentKeys.map((key, i) => <span key={key} className="w-13 text-center">{i + 1}판</span>)}
+                <span className="w-12 text-right">합계</span>
+              </li>
+            )}
+
+            {filtered.map((p) => {
+              const ranks = currentRanks.map((r) => r[p.id]);
+              const entered = ranks.some((r) => r !== undefined);
+              const total = ranks.reduce<number>((sum, r) => sum + (r !== undefined ? scoreForRank(r) : 0), 0);
+              const isShared = !isMulti && ranks[0] !== undefined && duplicateRanks[0].has(ranks[0]);
+              return (
+                <li key={p.id} className={`flex items-center gap-2 px-2 py-1.5 border-b border-white/[0.06] ${isMulti ? 'max-sm:flex-wrap' : ''}`}>
+                  <span className={`flex-1 min-w-0 truncate text-[15px] ${isMulti ? 'max-sm:basis-2/3' : ''} ${entered ? 'text-stone-50' : 'text-stone-400'}`}>
+                    {p.nickname}
+                    {isShared && <span className="ml-1.5 text-xs text-sky-300">공동</span>}
+                  </span>
+                  <span className={`shrink-0 w-12 text-right text-sm text-amber-300 tabular-nums ${isMulti ? 'sm:order-last' : ''}`}>{entered ? `+${total}` : ''}</span>
+                  <span className={`flex gap-2 ${isMulti ? 'max-sm:basis-full' : ''}`}>
+                    {currentKeys.map((key, i) => {
+                      const rank = ranks[i];
+                      const dup = rank !== undefined && duplicateRanks[i].has(rank);
+                      return (
+                        <input
+                          key={key}
+                          data-rank-input
+                          data-col={i}
+                          inputMode="numeric"
+                          enterKeyHint="next"
+                          autoComplete="off"
+                          aria-label={isMulti ? `${p.nickname} ${i + 1}판 순위` : `${p.nickname} 순위`}
+                          title={rank !== undefined ? `+${scoreForRank(rank)}점${dup ? ' (공동)' : ''}` : '불참'}
+                          value={drafts[key]?.[p.id] ?? ''}
+                          onChange={(e) => setRank(key, p.id, e.target.value)}
+                          onKeyDown={handleRankKeyDown}
+                          onFocus={(e) => e.currentTarget.select()}
+                          placeholder={isMulti ? `${i + 1}판` : '순위'}
+                          className={`h-10 px-1 rounded-lg bg-[#0f0d0b] border text-center text-base sm:text-sm text-stone-50 placeholder-stone-500 tabular-nums focus:outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/25 ${
+                            isMulti ? 'w-13 max-sm:flex-1 max-sm:min-w-0' : 'w-16'
+                          } ${dup ? 'border-sky-400/70' : 'border-white/15'}`}
+                        />
+                      );
+                    })}
+                  </span>
                 </li>
-              )}
+              );
+            })}
+            {filtered.length === 0 && (
+              <li className="col-span-full"><EmptyState message={query ? '검색한 닉네임이 참가 대상에 없습니다.' : '참가 대상이 없습니다.'} /></li>
+            )}
+          </ul>
 
-              {filtered.map((p) => {
-                if (isMulti) {
-                  const subRanks = currentRanks.map((ranks) => ranks[p.id]);
-                  const entered = subRanks.some((r) => r !== undefined);
-                  const total = subRanks.reduce<number>((sum, r) => sum + (r !== undefined ? scoreForRank(r) : 0), 0);
-                  return (
-                    <li
-                      key={p.id}
-                      className={`flex items-center gap-2 px-3 py-2 rounded-xl border transition-colors focus-within:border-amber-500/70 ${
-                        entered ? 'bg-amber-500/5 border-amber-500/25' : 'bg-stone-950/40 border-stone-800 hover:border-stone-700'
-                      }`}
-                    >
-                      <span className={`flex-1 min-w-0 truncate font-bold ${entered ? 'text-stone-100' : 'text-stone-400'}`}>
-                        {p.nickname}
-                      </span>
-                      {currentKeys.map((key, i) => {
-                        const rank = subRanks[i];
-                        const dup = rank !== undefined && duplicateRanks[i].has(rank);
-                        return (
-                          <input
-                            key={key}
-                            data-rank-input
-                            data-col={i}
-                            inputMode="numeric"
-                            enterKeyHint="next"
-                            title={rank !== undefined ? `+${scoreForRank(rank)}점${dup ? ' (공동)' : ''}` : '불참'}
-                            value={drafts[key]?.[p.id] ?? ''}
-                            onChange={(e) => setRank(key, p.id, e.target.value)}
-                            onKeyDown={handleRankKeyDown}
-                            onFocus={(e) => e.currentTarget.select()}
-                            placeholder="-"
-                            className={`shrink-0 w-12 px-1 py-1.5 bg-stone-950 border rounded-lg text-center text-sm focus:outline-none focus:border-amber-500 ${
-                              dup ? 'border-sky-500/60 text-sky-300' : 'border-stone-700'
-                            }`}
-                          />
-                        );
-                      })}
-                      <span className="shrink-0 w-12 text-right text-sm font-black text-amber-400">
-                        {entered ? `+${total}` : ''}
-                      </span>
-                    </li>
-                  );
-                }
-
-                const key = currentKeys[0];
-                const rank = currentRanks[0][p.id];
-                const entered = rank !== undefined;
-                return (
-                  <li
-                    key={p.id}
-                    className={`flex items-center gap-2 px-3 py-2 rounded-xl border transition-colors focus-within:border-amber-500/70 ${
-                      entered ? 'bg-amber-500/5 border-amber-500/25' : 'bg-stone-950/40 border-stone-800 hover:border-stone-700'
-                    }`}
-                  >
-                    <span className={`flex-1 min-w-0 truncate font-bold ${entered ? 'text-stone-100' : 'text-stone-400'}`}>
-                      {p.nickname}
-                    </span>
-                    {entered && duplicateRanks[0].has(rank) && (
-                      <span className="shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded bg-sky-500/10 text-sky-400">공동</span>
-                    )}
-                    <span className="shrink-0 w-8 text-right text-xs font-bold text-amber-400">
-                      {entered ? `+${scoreForRank(rank)}` : ''}
-                    </span>
-                    <input
-                      data-rank-input
-                      data-col={0}
-                      inputMode="numeric"
-                      enterKeyHint="next"
-                      value={drafts[key]?.[p.id] ?? ''}
-                      onChange={(e) => setRank(key, p.id, e.target.value)}
-                      onKeyDown={handleRankKeyDown}
-                      onFocus={(e) => e.currentTarget.select()}
-                      placeholder="불참"
-                      className="shrink-0 w-14 px-2 py-1.5 bg-stone-950 border border-stone-700 rounded-lg text-center text-sm focus:outline-none focus:border-amber-500"
-                    />
-                    <span className="shrink-0 text-xs text-stone-500">위</span>
-                  </li>
-                );
-              })}
-              {filtered.length === 0 && (
-                <li className="col-span-full px-4 py-6 text-center text-sm text-stone-500">참가 대상이 없습니다.</li>
-              )}
-            </ul>
-
-            <div className="shrink-0 flex gap-2 p-4 border-t border-stone-800">
-              <button
-                onClick={() => handleSave(false)}
-                disabled={busy}
-                className="flex-1 flex items-center justify-center gap-2 py-2.5 bg-stone-800 hover:bg-stone-700 font-bold rounded-xl transition-colors disabled:opacity-50"
-              >
-                <Save className="w-4 h-4" /> 저장
-              </button>
-              <button
-                onClick={() => handleSave(true)}
-                disabled={busy}
-                className="flex-1 flex items-center justify-center gap-2 py-2.5 bg-amber-500 hover:bg-amber-400 text-stone-950 font-black rounded-xl transition-colors disabled:opacity-50"
-              >
-                <Send className="w-4 h-4" /> 저장 + {round}R 결과 전송
-              </button>
-            </div>
-          </section>
-
-          {/* 합산 미리보기 */}
-          <section className="flex flex-col min-h-0 bg-stone-900 border border-stone-800 rounded-2xl p-4 gap-3">
-            <h2 className="shrink-0 font-black text-stone-100">현재 합산 (미리보기)</h2>
-            <ol className="score-scroll flex-1 min-h-0 max-h-[50vh] lg:max-h-none overflow-y-auto space-y-1 text-sm pr-1">
-              {preview.map((s) => (
-                <li key={s.memberId} className="flex items-center gap-2 px-2 py-1.5 rounded-lg bg-stone-950/60">
-                  <span className="w-7 text-center font-black text-amber-500">{s.place}</span>
-                  <span className="flex-1 truncate font-bold text-stone-200">{s.nickname}</span>
-                  <span className="text-xs text-stone-500">{s.roundScores.map((v) => v ?? '-').join(' / ')}</span>
-                  <span className="w-10 text-right font-black text-stone-100">{s.total}</span>
-                </li>
-              ))}
-              {preview.length === 0 && <li className="text-stone-500 text-center py-4">아직 입력된 순위가 없습니다.</li>}
-            </ol>
-            <button
-              onClick={handleFinal}
-              disabled={busy}
-              className="shrink-0 w-full flex items-center justify-center gap-2 py-3 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 font-black rounded-xl border border-emerald-500/30 transition-colors disabled:opacity-50"
-            >
-              <Trophy className="w-4 h-4" />
-              {board.finalSentAt ? '최종 결과 다시 전송' : '최종 결과 전송'}
+          <div className="shrink-0 max-lg:sticky max-lg:bottom-0 z-10 flex gap-2.5 p-3 sm:p-4 bg-[#1a1613] border-t border-white/[0.08] rounded-b-2xl">
+            <button type="button" onClick={() => handleSave(false)} disabled={busy || !isDirty} className={`${BUTTON.neutral} flex-1`}>
+              <Save className="w-4 h-4" aria-hidden /> {isDirty ? '저장' : '저장됨'}
             </button>
-          </section>
-        </div>
+            <button type="button" onClick={() => handleSave(true)} disabled={busy || enteredCount === 0} className={`${BUTTON.primary} flex-[1.6]`}>
+              <Send className="w-4 h-4" aria-hidden /> {round}라운드 결과 보내기
+            </button>
+          </div>
+        </section>
+
+        {/* 합산 미리보기 */}
+        <section aria-label="합산 순위" className={`${PANEL} flex flex-col min-w-0 min-h-0 overflow-hidden`}>
+          <div className="shrink-0 px-4 pt-4 pb-3">
+            <h2 className="text-base text-stone-50">합산 순위 미리보기</h2>
+            <p className="mt-0.5 text-xs text-stone-400">저장 전 입력도 바로 반영돼요 · 괄호는 라운드별 점수</p>
+          </div>
+          <ol className="score-scroll flex-1 min-h-0 max-lg:max-h-[60vh] overflow-y-auto border-t border-white/[0.08] px-2">
+            {preview.map((s) => (
+              <li key={s.memberId} className="flex items-center gap-2 px-2 py-2 border-b border-white/[0.06] text-sm tabular-nums">
+                <span className={`w-7 text-center ${s.place <= 3 ? 'text-lg leading-none' : 'text-stone-400'}`}>
+                  {MEDALS[s.place - 1] ?? s.place}
+                </span>
+                <span className="flex-1 min-w-0 truncate text-stone-100">{s.nickname}</span>
+                <span className="text-xs text-stone-400">({s.roundScores.map((v) => v ?? '-').join(' / ')})</span>
+                <span className="w-8 text-right text-base text-amber-300">{s.total}</span>
+              </li>
+            ))}
+            {preview.length === 0 && <li><EmptyState message="순위를 입력하면 여기에 합산 순위가 나타납니다." /></li>}
+          </ol>
+          <div className="shrink-0 p-3 sm:p-4 border-t border-white/[0.08]">
+            {finalBlocker && <p className="mb-2.5 text-center text-xs text-stone-400 break-keep">{finalBlocker}</p>}
+            <button type="button" onClick={handleFinal} disabled={busy || finalBlocker !== null} className={`${BUTTON.primary} w-full`}>
+              <Trophy className="w-4 h-4" aria-hidden />
+              {board.finalSentAt ? '최종 결과 다시 보내기' : '최종 결과 보내기'}
+            </button>
+          </div>
+        </section>
       </div>
-    </div>
+      {confirmDialog}
+    </AdminShell>
   );
 }

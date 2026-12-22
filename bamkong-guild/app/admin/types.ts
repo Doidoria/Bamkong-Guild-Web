@@ -17,14 +17,6 @@ export interface GuildMember {
   promotion_status: '등업 대기' | '조건 충족' | '등업 완료';
 }
 
-export interface AdminStatsData {
-  totalMembers: number;
-  newThisMonth: number;
-  promotionCandidates: number;
-  warningCount: number;
-  breakCount: number;
-}
-
 export interface NewMemberInput {
   nickname: string;
   joined_at: string; // YYYY-MM-DD

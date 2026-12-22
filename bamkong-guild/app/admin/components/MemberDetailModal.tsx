@@ -1,235 +1,196 @@
-//app/admin/components/MemberDetailModal.tsx
-"use client";
+// app/admin/components/MemberDetailModal.tsx
+'use client';
 
-import React, { useState } from "react";
-import { X, Save, Moon, UserX, Trash2 } from "lucide-react";
-import { GuildMember } from "../types";
+import { useMemo, useState, type FormEvent } from 'react';
+import { Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
+import type { ActionResult } from '@/app/lib/adminAction';
+import type { GuildMember, MemberPatch } from '../types';
+import { getPromotionInfo, RANK_META, RANKS, toKstDate, todayKST } from '../utils';
+import AdminDialog, { useConfirm } from './AdminDialog';
+import { BUTTON, FIELD } from './ui';
 
 interface Props {
   member: GuildMember;
   onClose: () => void;
-  onSave: (id: string, updatedData: Partial<GuildMember>) => void;
-  onDelete: (id: string) => void;
+  onSave: (id: string, patch: MemberPatch) => Promise<ActionResult<GuildMember>>;
+  onDelete: (id: string) => Promise<ActionResult<string>>;
 }
 
-export default function MemberDetailModal({
-  member,
-  onClose,
-  onSave,
-  onDelete,
-}: Props) {
-  const [memo, setMemo] = useState(member.memo || "");
-  const [isOnBreak, setIsOnBreak] = useState(member.is_on_break || false);
-  const [breakEndDate, setBreakEndDate] = useState(member.break_end_date || "");
-  const [isBlacklisted, setIsBlacklisted] = useState(
-    member.is_blacklisted || false,
-  );
-  const [blacklistReason, setBlacklistReason] = useState(
-    member.blacklist_reason || "",
-  );
-  const [nickname, setNickname] = useState(member.nickname || "");
-  const [rank, setRank] = useState<GuildMember["rank"]>(member.rank || "새싹");
-  const [customReqDays, setCustomReqDays] = useState<number | string>(
-    member.custom_req_days ?? "",
-  );
-  const [discordId, setDiscordId] = useState(member.discord_id || "");
+export default function MemberDetailModal({ member, onClose, onSave, onDelete }: Props) {
+  const [nickname, setNickname] = useState(member.nickname);
+  const [rank, setRank] = useState(member.rank);
+  const [discordId, setDiscordId] = useState(member.discord_id ?? '');
+  const [reqDays, setReqDays] = useState(member.custom_req_days ? String(member.custom_req_days) : '');
+  const [memo, setMemo] = useState(member.memo ?? '');
+  const [onBreak, setOnBreak] = useState(member.is_on_break === true);
+  const [breakEnd, setBreakEnd] = useState(toKstDate(member.break_end_date));
+  const [blacklisted, setBlacklisted] = useState(member.is_blacklisted === true);
+  const [reason, setReason] = useState(member.blacklist_reason ?? '');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const { confirm, confirmDialog } = useConfirm();
 
-  const handleSave = () => {
-    const todayStr = new Date().toISOString().split("T")[0];
-    const isRankChanged = rank !== member.rank;
-
-    onSave(member.id, {
-      nickname,
-      rank,
-      discord_id: discordId,
-      custom_req_days: customReqDays !== '' ? Number(customReqDays) : null,
-      memo,
-      is_on_break: isOnBreak,
-      break_end_date: isOnBreak ? breakEndDate : "",
-      is_blacklisted: isBlacklisted,
-      blacklist_reason: isBlacklisted ? blacklistReason : "",
-      ...(isRankChanged && { last_promoted_at: todayStr }),
-    });
-    onClose();
-    toast.success(`${nickname}님의 정보가 성공적으로 저장되었습니다.`);
-  };
-
-  const handleDelete = () => {
-    if (
-      window.confirm(
-        `정말 [${member.nickname}] 님의 모든 데이터를 영구 삭제하시겠습니까?\n이 작업은 되돌릴 수 없습니다.`,
-      )
-    ) {
-      onDelete(member.id);
-      onClose();
-      toast.error(`${member.nickname}님의 데이터가 삭제되었습니다.`);
+  /** 바뀐 항목만 전송. 닉네임을 항상 보내면 저장할 때마다 중복 검사로 전체 길드원을 읽게 됨 */
+  const patch = useMemo<MemberPatch>(() => {
+    const out: MemberPatch = {};
+    const days = reqDays === '' ? null : Number(reqDays);
+    const nextBreakEnd = onBreak ? breakEnd : '';
+    const nextReason = blacklisted ? reason : '';
+    if (nickname.trim() !== member.nickname) out.nickname = nickname.trim();
+    if (rank !== member.rank) {
+      out.rank = rank;
+      out.last_promoted_at = todayKST();
     }
+    if (discordId.trim() !== (member.discord_id ?? '')) out.discord_id = discordId.trim();
+    if (days !== (member.custom_req_days ?? null)) out.custom_req_days = days;
+    if (memo !== (member.memo ?? '')) out.memo = memo;
+    if (onBreak !== (member.is_on_break === true)) out.is_on_break = onBreak;
+    if (nextBreakEnd !== toKstDate(member.break_end_date)) out.break_end_date = nextBreakEnd;
+    if (blacklisted !== (member.is_blacklisted === true)) out.is_blacklisted = blacklisted;
+    if (nextReason !== (member.blacklist_reason ?? '')) out.blacklist_reason = nextReason;
+    return out;
+  }, [member, nickname, rank, discordId, reqDays, memo, onBreak, breakEnd, blacklisted, reason]);
+
+  const isDirty = Object.keys(patch).length > 0;
+
+  const requestClose = async () => {
+    if (isDirty && !(await confirm({ title: '저장하지 않고 닫을까요?', message: '바꾼 내용이 사라집니다.', confirmLabel: '닫기', danger: true }))) return;
+    onClose();
   };
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!isDirty || saving) return;
+    setSaving(true);
+    setError('');
+    const result = await onSave(member.id, patch);
+    setSaving(false);
+    if (!result.ok) {
+      setError(result.message);
+      return;
+    }
+    toast.success(`${result.data.nickname}님의 정보를 저장했습니다.`);
+    onClose();
+  };
+
+  const handleDelete = async () => {
+    const ok = await confirm({
+      title: `${member.nickname}님을 삭제할까요?`,
+      message: '가입일, 메모, 경고 기록이 모두 사라지고 되돌릴 수 없습니다.\n제명 기록을 남기려면 삭제 대신 블랙리스트를 사용하세요.',
+      confirmLabel: '영구 삭제',
+      danger: true,
+      keyword: '삭제',
+    });
+    if (!ok) return;
+    setSaving(true);
+    setError('');
+    const result = await onDelete(member.id);
+    setSaving(false);
+    if (!result.ok) {
+      setError(result.message);
+      return;
+    }
+    toast.success(`${member.nickname}님의 데이터를 삭제했습니다.`);
+    onClose();
+  };
+
+  const defaultDays = getPromotionInfo(rank)?.reqDays;
+  const label = 'block text-[13px] text-stone-300';
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-3 sm:p-4">
-      <div className="bg-stone-900 border border-stone-800 rounded-[1.5rem] sm:rounded-[2rem] max-w-lg w-full p-5 sm:p-6 md:p-8 shadow-2xl text-stone-200 relative max-h-[90vh] overflow-y-auto scrollbar-hide">
-        {/* 닫기 버튼 */}
-        <button
-          onClick={onClose}
-          className="absolute top-5 right-5 md:top-6 md:right-6 text-stone-500 hover:text-stone-300 transition-colors bg-stone-800/50 p-1.5 rounded-full"
-        >
-          <X className="w-5 h-5 sm:w-6 sm:h-6" />
-        </button>
-
-        <h3 className="text-lg sm:text-xl font-black text-stone-100 flex items-center gap-2 mb-1">
-          <span>🌰</span> {member.nickname} 런너님 정보
-        </h3>
-        <p className="text-[11px] sm:text-xs text-stone-500 font-medium mb-5 sm:mb-6">
-          가입일: {member.joined_at} | 현재 등급: {member.rank}
-        </p>
-
-        <div className="space-y-5 sm:space-y-6">
-          {/* ✏️ 닉네임 및 등급 수동 변경 영역 */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
-            <div>
-              <label className="block text-[11px] sm:text-xs font-bold text-stone-400 mb-1.5 sm:mb-2">
-                테런 닉네임
-              </label>
-              <input
-                type="text"
-                value={nickname}
-                onChange={(e) => setNickname(e.target.value)}
-                className="w-full bg-stone-950 border border-stone-800 rounded-xl p-3 sm:p-3 text-sm text-stone-100 focus:outline-none font-bold"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] sm:text-xs font-bold text-[#5865F2] mb-1.5 sm:mb-2">디스코드 고유 ID</label>
-              <input 
-                type="text" 
-                placeholder="예: 123456789012345678" 
-                value={discordId} 
-                onChange={(e) => setDiscordId(e.target.value)} 
-                className="w-full bg-stone-950 border border-[#5865F2]/30 rounded-xl p-3 text-sm text-stone-100 focus:outline-none focus:ring-1 focus:ring-[#5865F2] font-mono placeholder-stone-700" 
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] sm:text-xs font-bold text-stone-400 mb-1.5 sm:mb-2">
-                길드 등급 선택
-              </label>
-              <select
-                value={rank}
-                onChange={(e) => setRank(e.target.value as GuildMember["rank"])}
-                className="w-full bg-stone-950 border border-stone-800 rounded-xl p-3 sm:p-3 text-sm text-stone-100 focus:outline-none font-bold cursor-pointer [color-scheme:dark]"
-              >
-                <option value="새싹">🌱 새싹</option>
-                <option value="밤콩">🫘 밤콩</option>
-                <option value="알밤콩">🌰 알밤콩</option>
-                <option value="명예 밤콩">👑 명예 밤콩</option>
-                <option value="부대장">⭐ 부대장</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-[11px] sm:text-xs font-bold text-amber-400 mb-1.5 sm:mb-2">
-                필요 대기일 지정 (일)
-              </label>
-              <input
-                type="number"
-                placeholder="기본값 (비워둠)"
-                value={customReqDays}
-                onChange={(e) => setCustomReqDays(e.target.value)}
-                className="w-full bg-stone-950 border border-stone-800 rounded-xl p-3 sm:p-3 text-sm text-stone-100 focus:outline-none font-bold placeholder-stone-600"
-              />
-            </div>
+    <AdminDialog
+      onClose={requestClose}
+      locked={saving}
+      title={member.nickname}
+      description={`${toKstDate(member.joined_at) || '가입일 미상'} 가입 · 현재 ${member.rank}`}
+      footer={
+        <div className="space-y-3">
+          {error && <p role="alert" className="text-sm text-rose-300 break-keep">{error}</p>}
+          <div className="flex items-center gap-2.5">
+            <button type="button" onClick={handleDelete} disabled={saving} className={BUTTON.danger} aria-label="길드원 데이터 삭제">
+              <Trash2 className="w-4 h-4" aria-hidden /> 삭제
+            </button>
+            <button type="submit" form="member-detail" disabled={!isDirty || saving} className={`${BUTTON.primary} flex-1`}>
+              {saving ? '처리 중...' : isDirty ? '변경 내용 저장' : '변경 내용 없음'}
+            </button>
           </div>
-
-          {/* 📝 상세 메모 영역 */}
-          <div>
-            <label className="block text-[11px] sm:text-xs font-bold text-stone-400 mb-1.5 sm:mb-2">
-              상세 관리 메모 (특이사항/경고 사유)
-            </label>
-            <textarea
-              value={memo}
-              onChange={(e) => setMemo(e.target.value)}
-              placeholder="예: 8/17 길드 퀘스트 미참석 사유 전달받음, 채팅 언행 주의 1회"
-              rows={3}
-              className="w-full bg-stone-950 border border-stone-800 rounded-xl p-3 text-sm text-stone-200 placeholder-stone-600 focus:outline-none focus:ring-2 focus:ring-amber-500/50 resize-none font-medium"
+        </div>
+      }
+    >
+      <form id="member-detail" onSubmit={handleSubmit} className="space-y-5">
+        <div className="grid sm:grid-cols-2 gap-4">
+          <label className={label}>
+            테런 닉네임
+            <input required maxLength={30} value={nickname} onChange={(e) => setNickname(e.target.value)} className={`${FIELD} mt-1.5`} />
+          </label>
+          <label className={label}>
+            디스코드 ID
+            <input inputMode="numeric" value={discordId} onChange={(e) => setDiscordId(e.target.value)} placeholder="17~20자리 숫자" className={`${FIELD} mt-1.5`} />
+          </label>
+          <label className={label}>
+            등급
+            <select value={rank} onChange={(e) => setRank(e.target.value as GuildMember['rank'])} className={`${FIELD} mt-1.5`}>
+              {RANKS.map((r) => (
+                <option key={r} value={r}>{RANK_META[r].emoji} {r}</option>
+              ))}
+            </select>
+            {rank !== member.rank && <span className="mt-1.5 block text-xs text-amber-300 break-keep">저장하면 디스코드 역할도 함께 바뀝니다.</span>}
+          </label>
+          <label className={label}>
+            등업 대기일
+            <input
+              type="number"
+              min={1}
+              max={3650}
+              value={reqDays}
+              onChange={(e) => setReqDays(e.target.value)}
+              placeholder={defaultDays ? `기본 ${defaultDays}일` : '자동 등업 없음'}
+              className={`${FIELD} mt-1.5`}
             />
-          </div>
+          </label>
+        </div>
 
-          {/* 🌙 휴식 / 잠수 일정 관리 */}
-          <div className="bg-stone-950/60 p-3 sm:p-4 rounded-xl border border-stone-800/80 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] sm:text-xs font-bold text-purple-400 flex items-center gap-1.5">
-                <Moon className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> 휴식(잠수) 상태 설정
-              </span>
-              <input
-                type="checkbox"
-                checked={isOnBreak}
-                onChange={(e) => setIsOnBreak(e.target.checked)}
-                className="w-4 h-4 sm:w-4 sm:h-4 accent-purple-600 rounded cursor-pointer"
-              />
-            </div>
-            {isOnBreak && (
-              <div>
-                <label className="block text-[10px] sm:text-[11px] text-stone-500 mb-1">
-                  복귀 예정일
-                </label>
-                <input
-                  type="date"
-                  value={breakEndDate}
-                  onChange={(e) => setBreakEndDate(e.target.value)}
-                  className="w-full bg-stone-900 border border-stone-800 text-stone-300 text-xs sm:text-sm p-2 sm:p-2.5 rounded-lg [color-scheme:dark]"
-                />
-              </div>
+        <label className={label}>
+          관리 메모
+          <textarea
+            rows={3}
+            maxLength={500}
+            value={memo}
+            onChange={(e) => setMemo(e.target.value)}
+            placeholder="경고 사유나 특이사항을 날짜와 함께 적어 두세요"
+            className={`${FIELD} mt-1.5 h-auto py-3 leading-relaxed resize-y`}
+          />
+        </label>
+
+        <div className="border-t border-white/[0.08] divide-y divide-white/[0.08]">
+          <div className="py-4">
+            <label className="flex items-center justify-between gap-4 text-sm text-stone-200 cursor-pointer">
+              휴식 중
+              <input type="checkbox" checked={onBreak} onChange={(e) => setOnBreak(e.target.checked)} className="w-5 h-5 accent-amber-500" />
+            </label>
+            {onBreak && (
+              <label className={`${label} mt-3`}>
+                복귀 예정일
+                <input type="date" value={breakEnd} onChange={(e) => setBreakEnd(e.target.value)} className={`${FIELD} mt-1.5`} />
+              </label>
             )}
           </div>
-
-          {/* 🚫 블랙리스트(영구 제명) 등록 */}
-          <div className="bg-rose-950/20 p-3 sm:p-4 rounded-xl border border-rose-900/30 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] sm:text-xs font-bold text-rose-400 flex items-center gap-1.5">
-                <UserX className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> 블랙리스트 (영구 제명)
-              </span>
-              <input
-                type="checkbox"
-                checked={isBlacklisted}
-                onChange={(e) => setIsBlacklisted(e.target.checked)}
-                className="w-4 h-4 sm:w-4 sm:h-4 accent-rose-600 rounded cursor-pointer"
-              />
-            </div>
-            {isBlacklisted && (
-              <div>
-                <label className="block text-[10px] sm:text-[11px] text-rose-400/80 mb-1">
-                  제명/차단 사유
-                </label>
-                <input
-                  type="text"
-                  placeholder="예: 과도한 친목 저해 및 욕설로 인한 강퇴"
-                  value={blacklistReason}
-                  onChange={(e) => setBlacklistReason(e.target.value)}
-                  className="w-full bg-stone-950 border border-rose-900/40 text-stone-200 text-xs sm:text-sm p-2.5 rounded-lg focus:outline-none"
-                />
-              </div>
+          <div className="pt-4">
+            <label className="flex items-center justify-between gap-4 text-sm text-rose-300 cursor-pointer">
+              블랙리스트 (제명)
+              <input type="checkbox" checked={blacklisted} onChange={(e) => setBlacklisted(e.target.checked)} className="w-5 h-5 accent-rose-500" />
+            </label>
+            {blacklisted && (
+              <label className={`${label} mt-3`}>
+                제명 사유
+                <input maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} className={`${FIELD} mt-1.5`} />
+              </label>
             )}
           </div>
         </div>
-
-        {/* 저장 버튼 (모바일 화면 터치 친화적) */}
-        <div className="mt-6 sm:mt-8 flex flex-col-reverse sm:flex-row justify-between items-center gap-3 sm:gap-0">
-          <button onClick={handleDelete} className="w-full sm:w-auto justify-center px-4 py-3 sm:py-2 text-rose-500 hover:text-rose-400 bg-rose-500/5 hover:bg-rose-500/10 rounded-xl text-sm sm:text-xs font-bold transition-colors flex items-center gap-1.5">
-            <Trash2 className="w-4 h-4" /> 데이터 삭제
-          </button>
-          <div className="flex gap-2 sm:gap-3 w-full sm:w-auto">
-            <button onClick={onClose} className="flex-1 sm:flex-none justify-center px-4 py-3 sm:py-2.5 bg-stone-800 hover:bg-stone-700 text-stone-400 text-sm sm:text-xs font-bold rounded-xl transition-colors">
-              취소
-            </button>
-            <button onClick={handleSave} className="flex-[2] sm:flex-none justify-center px-5 py-3 sm:py-2.5 bg-amber-600 hover:bg-amber-500 text-white text-sm sm:text-xs font-bold rounded-xl shadow-lg transition-colors flex items-center gap-1.5">
-              <Save className="w-4 h-4" /> 저장하기
-            </button>
-          </div>
-        </div>
-
-      </div>
-    </div>
+      </form>
+      {confirmDialog}
+    </AdminDialog>
   );
 }

@@ -4,7 +4,7 @@
 import type { DocumentSnapshot } from 'firebase-admin/firestore';
 import { getAdminDb } from '@/app/lib/firebaseAdmin';
 import { runAdminAction, ValidationError, type ActionResult } from '@/app/lib/adminAction';
-import { getDaysSinceJoined, getPromotionInfo } from './utils';
+import { getDaysSinceJoined, getPromotionInfo, todayKST } from './utils';
 import type { GuildMember, MemberPatch, NewMemberInput } from './types';
 
 export type { ActionResult };
@@ -31,11 +31,6 @@ function memberRef(id: string) {
 
 function toMember(snap: DocumentSnapshot): GuildMember {
   return { id: snap.id, ...snap.data() } as GuildMember;
-}
-
-/** 한국 시간 기준 YYYY-MM-DD */
-function todayKST(): string {
-  return new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
 function validNickname(value: unknown): string {

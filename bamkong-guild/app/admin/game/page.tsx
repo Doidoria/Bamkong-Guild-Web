@@ -1,376 +1,193 @@
 // app/admin/game/page.tsx
 'use client';
 
-import React, { useEffect, useState, useMemo } from 'react';
-import { Shield, Zap, Pencil, RotateCcw, RefreshCw, Trash2, UserX, Search, ArrowUpDown, ChevronLeft, ChevronRight, ArrowLeft, Gamepad2 } from 'lucide-react';
-import Link from 'next/link';
+import { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { Crown, Gift, Settings2, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import type { ActionResult } from '@/app/lib/adminAction';
-import {
-  deleteGameUser,
-  fillGameUserAp,
-  hardResetGameUser,
-  listGameUsers,
-  resetGameUserMinigames,
-  resetGameUserScorePlays,
-  setGameUserLevel,
-} from './actions';
-import { MAX_LEVEL, MIN_LEVEL, maxApFor, type BamkongUser, type GameUserPatch } from './types';
+import { getMaxExp } from '@/app/game/growthConfig';
+import { safeAction } from '../safeAction';
+import AdminShell from '../components/AdminShell';
+import { BUTTON, EmptyState, FIELD, LoadingRows, PANEL, Pager, RefreshButton, SearchField, StatFilter } from '../components/ui';
+import { listGameUsers } from './actions';
+import GameUserDialog from './GameUserDialog';
+import { displayName, MAX_LEVEL, MIN_LEVEL, maxApFor, type BamkongUser, type GameUserPatch } from './types';
 
-const ITEMS_PER_PAGE = 10;
+const PAGE_SIZE = 10;
+/** 상품권을 주는 레벨 (RewardModal의 MILESTONES와 같은 기준) */
+const REWARD_LEVELS = [100, 200] as const;
 
-/** 액션 호출 공통: 실패/통신 오류 시 토스트 후 null */
-async function callAction<T>(action: () => Promise<ActionResult<T>>): Promise<T | null> {
-  try {
-    const result = await action();
-    if (!result.ok) {
-      toast.error(result.message);
-      return null;
-    }
-    return result.data;
-  } catch (error) {
-    console.error('[admin/game]', error);
-    toast.error('서버와 통신하지 못했습니다.');
-    return null;
-  }
+const SORTS = {
+  levelDesc: { label: '높은 레벨순', compare: (a: BamkongUser, b: BamkongUser) => b.level - a.level || b.exp - a.exp },
+  levelAsc: { label: '낮은 레벨순', compare: (a: BamkongUser, b: BamkongUser) => a.level - b.level || a.exp - b.exp },
+  apDesc: { label: '행동력 많은순', compare: (a: BamkongUser, b: BamkongUser) => b.ap - a.ap },
+  apAsc: { label: '행동력 적은순', compare: (a: BamkongUser, b: BamkongUser) => a.ap - b.ap },
+  nameAsc: { label: '이름순', compare: (a: BamkongUser, b: BamkongUser) => displayName(a).localeCompare(displayName(b), 'ko') },
+} as const;
+type SortKey = keyof typeof SORTS;
+
+const ROW_GRID = 'md:grid md:grid-cols-[minmax(0,1.3fr)_minmax(0,1.4fr)_110px_100px] md:items-center md:gap-6';
+
+function MeterBar({ value, max }: { value: number; max: number }) {
+  return (
+    <span aria-hidden className="block h-1.5 rounded-full bg-white/10 overflow-hidden">
+      <span className="block h-full rounded-full bg-amber-500" style={{ width: `${Math.min(100, (value / max) * 100)}%` }} />
+    </span>
+  );
 }
 
-type SortOption = 'levelDesc' | 'levelAsc' | 'apDesc' | 'apAsc' | 'nameAsc';
-
 export default function AdminGameDashboard() {
-  const [users, setUsers] = useState<BamkongUser[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  
-  // 검색 및 정렬 상태 관리
-  const [searchInput, setSearchInput] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [sortBy, setSortBy] = useState<SortOption>('levelDesc');
-  const [currentPage, setCurrentPage] = useState(1);
+  const [users, setUsers] = useState<BamkongUser[] | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [query, setQuery] = useState('');
+  const deferredQuery = useDeferredValue(query);
+  const [minLevel, setMinLevel] = useState(MIN_LEVEL);
+  const [sort, setSort] = useState<SortKey>('levelDesc');
+  const [page, setPage] = useState(1);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
 
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [debouncedSearch, sortBy]);
-
-    const fetchUsers = async (showToast = false) => {
-    setIsLoading(true);
-    const data = await callAction(() => listGameUsers());
-    if (data !== null) {
-      setUsers(data);
-      if (showToast) toast.success('데이터를 최신 상태로 새로고침했습니다.');
-    }
-    setIsLoading(false);
+  const applyList = (result: ActionResult<BamkongUser[]>) => {
+    if (result.ok) setUsers(result.data);
+    else toast.error(result.message);
+    setLoading(false);
   };
 
   useEffect(() => {
-    fetchUsers();
+    let cancelled = false;
+    safeAction(listGameUsers).then((result) => {
+      if (!cancelled) applyList(result);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  // 0.3초 디바운스 적용 (타이핑 성능 최적화)
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearch(searchInput);
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [searchInput]);
-
-  // 필터링 및 정렬 파이프라인 (기존과 동일)
-  const filteredAndSortedUsers = useMemo(() => {
-    const result = users.filter((user) => {
-      const targetName = (user.guildNickname || user.name || user.globalName || '').toLowerCase();
-      return targetName.includes(debouncedSearch.toLowerCase());
-    });
-
-    result.sort((a, b) => {
-      switch (sortBy) {
-        case 'levelDesc': return b.level - a.level;
-        case 'levelAsc': return a.level - b.level;
-        case 'apDesc': return b.ap - a.ap;
-        case 'apAsc': return a.ap - b.ap;
-        case 'nameAsc': {
-          const nameA = a.guildNickname || a.name || a.globalName || '';
-          const nameB = b.guildNickname || b.name || b.globalName || '';
-          return nameA.localeCompare(nameB);
-        }
-        default: return 0;
-      }
-    });
-
-    return result;
-  }, [users, debouncedSearch, sortBy]);
-
-  const totalPages = Math.ceil(filteredAndSortedUsers.length / ITEMS_PER_PAGE);
-  const paginatedUsers = filteredAndSortedUsers.slice(
-    (currentPage - 1) * ITEMS_PER_PAGE,
-    currentPage * ITEMS_PER_PAGE
-  );
-
-  // 삭제로 마지막 페이지가 비면 이전 페이지로
-  useEffect(() => {
-    if (totalPages > 0 && currentPage > totalPages) setCurrentPage(totalPages);
-  }, [currentPage, totalPages]);
-
-  /** 전체 재조회 대신 바뀐 값만 로컬 상태에 반영 (Firestore 읽기 절감) */
-  const applyPatch = (userId: string, patch: GameUserPatch) => {
-    setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, ...patch } : u)));
+  const refresh = async () => {
+    setLoading(true);
+    applyList(await safeAction(listGameUsers));
   };
 
-  // --- 관리자 제어 함수들 ---
-  const handleFillAp = async (userId: string) => {
-    const patch = await callAction(() => fillGameUserAp(userId));
-    if (patch === null) return;
-    applyPatch(userId, patch);
-    toast.success('행동력(AP)이 최대치로 충전되었습니다.');
-  };
+  const visible = useMemo(() => {
+    const q = deferredQuery.trim().toLowerCase();
+    return (users ?? [])
+      .filter((u) => u.level >= minLevel && (!q || displayName(u).toLowerCase().includes(q)))
+      .sort(SORTS[sort].compare);
+  }, [users, deferredQuery, minLevel, sort]);
 
-  const handleEditLevel = async (userId: string, currentLevel: number, userName: string) => {
-    const input = window.prompt(
-      `[${userName}]님의 변경할 레벨을 입력하세요 (${MIN_LEVEL}~${MAX_LEVEL}):`,
-      String(currentLevel),
-    );
-    if (input === null || input.trim() === '') return;
+  const countFrom = (level: number) => users?.filter((u) => u.level >= level).length ?? 0;
+  const average = users?.length ? Math.round(users.reduce((sum, u) => sum + u.level, 0) / users.length) : 0;
 
-    const newLevel = Number(input.trim());
-    if (!Number.isInteger(newLevel) || newLevel < MIN_LEVEL || newLevel > MAX_LEVEL) {
-      toast.error(`${MIN_LEVEL}에서 ${MAX_LEVEL} 사이의 정수를 입력해주세요.`);
-      return;
-    }
+  const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const rows = visible.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const selected = users?.find((u) => u.id === selectedId);
 
-    const patch = await callAction(() => setGameUserLevel(userId, newLevel));
-    if (patch === null) return;
-    applyPatch(userId, patch);
-    toast.success(`[${userName}]님의 레벨이 ${newLevel}(으)로 변경되었습니다.`);
-  };
+  /** 전체 재조회 대신 바뀐 값만 반영 (Firestore 읽기 절감) */
+  const applyPatch = (userId: string, patch: GameUserPatch) =>
+    setUsers((prev) => prev?.map((u) => (u.id === userId ? { ...u, ...patch } : u)) ?? prev);
 
-  const handleResetMinigames = async (userId: string) => {
-    const patch = await callAction(() => resetGameUserMinigames(userId));
-    if (patch === null) return;
-    toast.success('행동력 충전소(룰렛·주사위·카드) 참여 기록이 초기화되었습니다.');
-  };
-
-  const handleResetScorePlays = async (userId: string) => {
-    const patch = await callAction(() => resetGameUserScorePlays(userId));
-    if (patch === null) return;
-    toast.success('오락실(도토리 피하기·달려라 밤콩) 도전 횟수가 초기화되었습니다.');
-  };
-
-  const handleHardReset = async (userId: string, userName: string) => {
-    const isConfirmed = window.confirm(
-      `⚠️ 경고: [${userName}]님의 모든 게임 데이터(레벨, 포인트, 방 꾸미기 등)를 삭제하고 초기화하시겠습니까? 이 작업은 되돌릴 수 없습니다.`,
-    );
-    if (!isConfirmed) return;
-
-    const patch = await callAction(() => hardResetGameUser(userId));
-    if (patch === null) return;
-    applyPatch(userId, patch);
-    toast.success(`[${userName}]님의 모든 데이터가 1레벨(첫 접속 상태)로 초기화되었습니다.`);
-  };
-
-  const handleDeleteUser = async (userId: string, userName: string) => {
-    const isConfirmed = window.confirm(
-      `🚨 치명적 경고: [${userName}]님의 모든 게임 데이터를 DB에서 '완전히 삭제'하시겠습니까?\n이 작업은 절대 복구할 수 없습니다.`,
-    );
-    if (!isConfirmed) return;
-
-    const deletedId = await callAction(() => deleteGameUser(userId));
-    if (deletedId === null) return;
-    setUsers((prev) => prev.filter((u) => u.id !== deletedId));
-    toast.error(`[${userName}]님의 데이터가 영구적으로 삭제되었습니다.`);
+  const changeMinLevel = (level: number) => {
+    setMinLevel(level);
+    setPage(1);
   };
 
   return (
-    <div className="min-h-screen bg-[#faf8f5] font-sans p-8 md:p-12 relative overflow-hidden">
-      <div className="fixed inset-0 bg-white/40 -z-10 backdrop-blur-3xl"></div>
-      
-      <div className="max-w-6xl mx-auto relative z-10">
-        <header className="flex flex-col md:flex-row md:items-end justify-between mb-8 gap-4">
-          <div>
-            <h1 className="text-3xl font-black text-stone-800 flex items-center gap-3 mb-2">
-              <Shield className="w-8 h-8 text-amber-600" />
-              밤콩 게임 관리자 센터
-            </h1>
-            <p className="text-stone-500 font-bold">길드원 전체의 성장 현황을 모니터링하고 제어합니다.</p>
+    <AdminShell
+      title="게임 관리"
+      description="행동력은 유저가 마지막으로 플레이했을 때 저장된 값입니다."
+      actions={<RefreshButton busy={loading} onClick={refresh} />}
+    >
+      {!users ? (
+        <div className={PANEL}>
+          {loading ? <LoadingRows /> : (
+            <EmptyState message="유저 목록을 불러오지 못했습니다." action={<button type="button" onClick={refresh} className={BUTTON.primary}>다시 시도</button>} />
+          )}
+        </div>
+      ) : (
+        <>
+          <div role="group" aria-label="레벨 구간" className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+            <StatFilter label="전체 유저" value={users.length} hint={`평균 Lv.${average}`} Icon={Users} tone="text-amber-400" active={minLevel === MIN_LEVEL} onClick={() => changeMinLevel(MIN_LEVEL)} />
+            {REWARD_LEVELS.map((lv) => (
+              <StatFilter key={lv} label={`Lv.${lv} 이상`} value={countFrom(lv)} hint="상품권 지급 구간" Icon={Gift} tone="text-emerald-400" active={minLevel === lv} onClick={() => changeMinLevel(lv)} />
+            ))}
+            <StatFilter label={`Lv.${MAX_LEVEL} 달성`} value={countFrom(MAX_LEVEL)} hint="디스코드 역할 직접 지급" Icon={Crown} tone="text-yellow-300" active={minLevel === MAX_LEVEL} onClick={() => changeMinLevel(MAX_LEVEL)} />
           </div>
-          
-          {/* 버튼들을 그룹화하고 돌아가기 버튼 추가 */}
-          <div className="flex items-center gap-2 shrink-0 w-full md:w-auto">
-            <Link 
-              href="/admin" 
-              className="flex-1 md:flex-none flex items-center justify-center gap-2 px-5 py-2.5 bg-stone-100 text-stone-600 hover:text-stone-900 hover:bg-stone-200 font-bold rounded-xl border border-stone-200 shadow-sm transition-all"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              돌아가기
-            </Link>
-            <button 
-              onClick={() => fetchUsers(true)} 
-              className="flex-1 md:flex-none flex items-center justify-center gap-2 px-5 py-2.5 bg-white text-stone-600 hover:text-amber-600 font-bold rounded-xl border border-stone-200 shadow-sm transition-all"
-            >
-              <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
-              새로고침
-            </button>
-          </div>
-        </header>
 
-        <div className="bg-white/90 backdrop-blur-lg border border-amber-200/60 rounded-[2rem] shadow-xl overflow-hidden flex flex-col">
-          
-          {/* 툴바 패널 (검색 및 정렬) */}
-          <div className="p-4 sm:p-5 border-b border-amber-100 flex flex-col sm:flex-row items-center gap-3 bg-amber-50/30">
-            <div className="relative w-full sm:w-auto shrink-0">
-              <ArrowUpDown className="w-4 h-4 text-stone-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <select
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as SortOption)}
-                className="w-full sm:w-auto pl-9 pr-8 py-2.5 bg-white border border-stone-200 text-stone-700 text-sm rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500/50 font-bold cursor-pointer transition-shadow"
-              >
-                <option value="levelDesc">레벨 순 (높은순)</option>
-                <option value="levelAsc">레벨 순 (낮은순)</option>
-                <option value="apDesc">행동력 순 (많은순)</option>
-                <option value="apAsc">행동력 순 (적은순)</option>
-                <option value="nameAsc">이름 순 (가나다)</option>
+          <section aria-label="게임 유저 목록" className={`${PANEL} overflow-hidden`}>
+            <div className="p-3 sm:p-4 flex flex-col sm:flex-row gap-2.5 border-b border-white/[0.08]">
+              <SearchField value={query} onChange={(v) => { setQuery(v); setPage(1); }} placeholder="닉네임 검색" />
+              <select aria-label="정렬" value={sort} onChange={(e) => { setSort(e.target.value as SortKey); setPage(1); }} className={`${FIELD} sm:w-44`}>
+                {(Object.keys(SORTS) as SortKey[]).map((k) => <option key={k} value={k}>{SORTS[k].label}</option>)}
               </select>
             </div>
 
-            <div className="relative w-full flex-1">
-              <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input 
-                type="text" 
-                placeholder="유저 이름 또는 닉네임 검색..." 
-                value={searchInput} 
-                onChange={(e) => setSearchInput(e.target.value)} 
-                className="w-full pl-10 pr-4 py-2.5 bg-white border border-stone-200 rounded-xl text-sm text-stone-800 placeholder-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-500/50 font-medium transition-shadow" 
+            {rows.length === 0 ? (
+              <EmptyState
+                message={users.length === 0 ? '아직 게임을 시작한 유저가 없습니다.' : '조건에 맞는 유저가 없습니다.'}
+                action={users.length > 0 && <button type="button" className={BUTTON.neutral} onClick={() => { setQuery(''); changeMinLevel(MIN_LEVEL); }}>필터 지우기</button>}
               />
-            </div>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="bg-amber-50/50 border-b border-amber-100 text-amber-900 font-black text-sm uppercase tracking-wider">
-                  <th className="p-4 sm:p-5 whitespace-nowrap">디스코드 닉네임</th>
-                  <th className="p-4 sm:p-5 text-center whitespace-nowrap">레벨 / EXP</th>
-                  <th className="p-4 sm:p-5 text-center whitespace-nowrap">보유 행동력</th>
-                  <th className="p-4 sm:p-5 text-right whitespace-nowrap">관리 액션</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-stone-100 text-stone-700 font-medium">
-                {isLoading ? (
-                  <tr>
-                    <td colSpan={4} className="p-10 text-center text-amber-600 font-bold animate-pulse">
-                      데이터를 불러오는 중입니다...
-                    </td>
-                  </tr>
-                ) : filteredAndSortedUsers.length === 0 ? (
-                  <tr>
-                    <td colSpan={4} className="p-16 text-center text-stone-400 font-bold">
-                      검색 조건에 일치하는 유저가 없습니다.
-                    </td>
-                  </tr>
-                ) : (
-                  paginatedUsers.map((user) => (
-                    <tr key={user.id} className="hover:bg-amber-50/30 transition-colors group">
-                      <td className="p-4 sm:p-5 font-bold text-stone-800 whitespace-nowrap">
-                        {user.guildNickname || user.name || user.globalName || '알 수 없음'}
-                        {user.level >= MAX_LEVEL && (
-                          <span
-                            className="ml-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-800 text-[11px] font-black align-middle"
-                            title="디스코드 역할 수동 지급 대상"
-                          >
-                            👑 Lv.{MAX_LEVEL}
-                            {user.masterAt && ` · ${new Date(user.masterAt).toLocaleDateString('ko-KR')}`}
-                          </span>
-                        )}
-                      </td>
-                      <td className="p-4 sm:p-5 text-center whitespace-nowrap">
-                        <span className="text-amber-600 font-black">Lv.{user.level}</span> <span className="text-xs text-stone-400">({user.exp}%)</span>
-                      </td>
-                      <td className="p-4 sm:p-5 text-center font-bold whitespace-nowrap">
-                        {user.ap} <span className="text-xs text-stone-400">/ {maxApFor(user.level)}</span>
-                      </td>
-                      <td className="p-4 sm:p-5 flex justify-end gap-1.5 sm:gap-2">
-                        <button onClick={() => handleFillAp(user.id)} className="p-2 bg-blue-50 text-blue-600 hover:bg-blue-100 rounded-lg shadow-sm tooltip transition-colors" title="AP 풀충전">
-                          <Zap className="w-4 h-4" />
-                        </button>
-                        <button onClick={() => handleEditLevel(user.id, user.level, user.guildNickname || user.name || user.globalName || '알 수 없음')} 
-                          className="p-2 bg-amber-50 text-amber-600 hover:bg-amber-100 rounded-lg shadow-sm tooltip transition-colors" title="레벨 직접 설정">
-                          <Pencil className="w-4 h-4" />
-                        </button>
-                        <button onClick={() => handleResetMinigames(user.id)} className="p-2 bg-emerald-50 text-emerald-600 hover:bg-emerald-100 rounded-lg shadow-sm tooltip transition-colors" title="충전소 초기화 (룰렛·주사위·카드)">
-                          <RotateCcw className="w-4 h-4" />
-                        </button>
-                        <button onClick={() => handleResetScorePlays(user.id)} className="p-2 bg-violet-50 text-violet-600 hover:bg-violet-100 rounded-lg shadow-sm tooltip transition-colors" title="오락실 도전 횟수 초기화 (도토리 피하기·달려라 밤콩)">
-                          <Gamepad2 className="w-4 h-4" />
-                        </button>
-                        
-                        <div className="w-px h-8 bg-stone-200 mx-1"></div>
-                        
-                        <button 
-                          onClick={() => handleHardReset(user.id, user.guildNickname || user.name || user.id)} 
-                          className="p-2 bg-orange-50 text-orange-500 hover:bg-orange-100 hover:text-orange-600 rounded-lg shadow-sm tooltip transition-colors" 
-                          title="데이터 초기화 (Lv.1로 강등)"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-
-                        <button 
-                          onClick={() => handleDeleteUser(user.id, user.guildNickname || user.name || user.id)} 
-                          className="p-2 bg-red-50 text-red-500 hover:bg-red-100 hover:text-red-600 rounded-lg shadow-sm tooltip transition-colors" 
-                          title="데이터 영구 삭제 (DB에서 제거)"
-                        >
-                          <UserX className="w-4 h-4" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-          
-          {/* 테이블 하단 요약 */}
-          {!isLoading && filteredAndSortedUsers.length > 0 && (
-            <div className="bg-amber-50/30 p-4 sm:p-5 border-t border-amber-100 flex flex-col sm:flex-row items-center justify-between gap-4">
-              <p className="text-xs text-stone-500 font-bold">
-                총 <span className="text-amber-600 font-black">{filteredAndSortedUsers.length}</span>명 중{' '}
-                <span className="text-stone-700 font-black">{(currentPage - 1) * ITEMS_PER_PAGE + 1}</span>-
-                <span className="text-stone-700 font-black">{Math.min(currentPage * ITEMS_PER_PAGE, filteredAndSortedUsers.length)}</span>명 표시
-              </p>
-              
-              {totalPages > 1 && (
-                <div className="flex items-center gap-1.5">
-                  <button
-                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                    disabled={currentPage === 1}
-                    className="p-1.5 rounded-lg bg-white border border-stone-200 text-stone-400 hover:text-amber-600 hover:border-amber-300 disabled:opacity-50 disabled:cursor-not-allowed transition-colors shadow-sm"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-                  <div className="flex gap-1">
-                    {Array.from({ length: totalPages }).map((_, i) => (
-                      <button
-                        key={i}
-                        onClick={() => setCurrentPage(i + 1)}
-                        className={`w-7 h-7 flex items-center justify-center rounded-lg text-xs font-bold transition-all shadow-sm ${
-                          currentPage === i + 1
-                            ? 'bg-amber-500 text-white border-amber-600 shadow-md shadow-amber-500/20'
-                            : 'bg-white border border-stone-200 text-stone-500 hover:bg-amber-50 hover:text-amber-600'
-                        }`}
-                      >
-                        {i + 1}
-                      </button>
-                    ))}
-                  </div>
-                  <button
-                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                    disabled={currentPage === totalPages}
-                    className="p-1.5 rounded-lg bg-white border border-stone-200 text-stone-400 hover:text-amber-600 hover:border-amber-300 disabled:opacity-50 disabled:cursor-not-allowed transition-colors shadow-sm"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
+            ) : (
+              <>
+                <div aria-hidden className={`hidden ${ROW_GRID} px-5 py-2.5 text-xs text-stone-400 border-b border-white/[0.08]`}>
+                  <span>닉네임</span><span>레벨·경험치</span><span>행동력</span><span />
                 </div>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
+                <ul className="divide-y divide-white/[0.06]">
+                  {rows.map((u) => {
+                    const isMax = u.level >= MAX_LEVEL;
+                    const maxExp = getMaxExp(u.level);
+                    const maxAp = maxApFor(u.level);
+                    return (
+                      <li key={u.id} className={`${ROW_GRID} grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 px-4 sm:px-5 py-3.5`}>
+                        <div className="min-w-0">
+                          <p className="truncate text-base text-stone-50">{displayName(u)}</p>
+                          {isMax && (
+                            <p className="mt-0.5 text-xs text-yellow-300">
+                              👑 {u.masterAt ? `${new Date(u.masterAt).toLocaleDateString('ko-KR')} 달성` : `Lv.${MAX_LEVEL} 달성`}
+                            </p>
+                          )}
+                        </div>
+                        <div className="max-md:order-3 max-md:col-span-2 max-md:grid max-md:grid-cols-2 max-md:gap-5 md:contents">
+                          <div className="min-w-0">
+                            <p className="mb-1.5 flex items-baseline justify-between gap-2 text-sm tabular-nums">
+                              <span className="text-amber-300">Lv.{u.level}</span>
+                              <span className="text-xs text-stone-400">{isMax ? '최고 레벨' : `${u.exp}/${maxExp} EXP`}</span>
+                            </p>
+                            <MeterBar value={isMax ? 1 : u.exp} max={isMax ? 1 : maxExp} />
+                          </div>
+                          <div>
+                            <p className="mb-1.5 flex items-baseline justify-between gap-2 text-sm tabular-nums">
+                              <span className="md:hidden text-xs text-stone-400">행동력</span>
+                              <span className="text-stone-200">{u.ap}<span className="text-xs text-stone-400">/{maxAp}</span></span>
+                            </p>
+                            <MeterBar value={u.ap} max={maxAp} />
+                          </div>
+                        </div>
+                        <button type="button" onClick={() => setSelectedId(u.id)} aria-label={`${displayName(u)} 관리`} className={`${BUTTON.neutral} md:justify-self-end px-3!`}>
+                          <Settings2 className="w-4 h-4" aria-hidden /> 관리
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
+            )}
+            <Pager page={safePage} totalPages={totalPages} total={visible.length} pageSize={PAGE_SIZE} onChange={setPage} />
+          </section>
+        </>
+      )}
+
+      {selected && (
+        <GameUserDialog
+          key={selected.id}
+          user={selected}
+          onClose={() => setSelectedId(null)}
+          onPatch={applyPatch}
+          onDeleted={(id) => {
+            setSelectedId(null);
+            setUsers((prev) => prev?.filter((u) => u.id !== id) ?? prev);
+          }}
+        />
+      )}
+    </AdminShell>
   );
 }

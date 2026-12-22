@@ -17,3 +17,7 @@ export interface BamkongUser {
 
 /** 액션 결과로 클라이언트 상태에 덮어쓸 값 */
 export type GameUserPatch = Partial<Pick<BamkongUser, 'level' | 'exp' | 'ap'>>;
+
+export function displayName(user: BamkongUser): string {
+  return user.guildNickname || user.name || user.globalName || '알 수 없음';
+}
