@@ -4,18 +4,18 @@
 import type { ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, RefreshCw, Search, type LucideIcon } from 'lucide-react';
 
-export const PANEL = 'bg-[#1a1613] border border-white/[0.08] rounded-2xl';
+export const PANEL = 'bg-[#1a1613] border border-white/[0.08] light:bg-[#fffdf9] light:border-stone-900/10 rounded-2xl';
 
 export const FIELD =
-  'w-full h-11 px-3.5 rounded-xl bg-[#0f0d0b] border border-white/10 text-sm text-stone-100 placeholder-stone-500 [color-scheme:dark] transition-colors hover:border-white/20 focus:outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/25 disabled:opacity-50';
+  'w-full h-11 px-3.5 rounded-xl bg-[#0f0d0b] border border-white/10 text-sm text-stone-100 placeholder-stone-500 [color-scheme:dark] light:bg-white light:border-stone-300 light:text-stone-900 light:hover:border-stone-400 light:focus:border-amber-600 light:[color-scheme:light] transition-colors hover:border-white/20 focus:outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/25 disabled:opacity-50';
 
 const BUTTON_BASE =
   'inline-flex items-center justify-center gap-2 h-11 px-4 rounded-xl text-sm whitespace-nowrap border transition-colors touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 disabled:opacity-45 disabled:cursor-not-allowed';
 
 export const BUTTON = {
   primary: `${BUTTON_BASE} bg-amber-500 border-amber-500 text-[#231503] enabled:hover:bg-amber-400`,
-  neutral: `${BUTTON_BASE} bg-white/[0.05] border-white/10 text-stone-200 enabled:hover:bg-white/10`,
-  danger: `${BUTTON_BASE} bg-rose-500/10 border-rose-400/30 text-rose-300 enabled:hover:bg-rose-500/20`,
+  neutral: `${BUTTON_BASE} bg-white/[0.05] border-white/10 text-stone-200 enabled:hover:bg-white/10 light:bg-white light:border-stone-300 light:text-stone-700 light:enabled:hover:bg-stone-100`,
+  danger: `${BUTTON_BASE} bg-rose-500/10 border-rose-400/30 text-rose-300 enabled:hover:bg-rose-500/20 light:bg-rose-50 light:border-rose-200 light:text-rose-700 light:enabled:hover:bg-rose-100`,
   dangerSolid: `${BUTTON_BASE} bg-rose-600 border-rose-600 text-white enabled:hover:bg-rose-500`,
 } as const;
 
@@ -76,7 +76,7 @@ export function LoadingRows({ rows = 6 }: { rows?: number }) {
   return (
     <div role="status" aria-label="불러오는 중" className="p-4 space-y-3">
       {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className="h-14 rounded-xl bg-white/[0.04] animate-pulse motion-reduce:animate-none" />
+        <div key={i} className="h-14 rounded-xl bg-white/[0.04] light:bg-stone-900/[0.06] animate-pulse motion-reduce:animate-none" />
       ))}
     </div>
   );
@@ -84,7 +84,7 @@ export function LoadingRows({ rows = 6 }: { rows?: number }) {
 
 export function EmptyState({ message, action }: { message: string; action?: ReactNode }) {
   return (
-    <div className="px-6 py-16 flex flex-col items-center gap-4 text-center text-sm text-stone-400 break-keep">
+    <div className="px-6 py-16 flex flex-col items-center gap-4 text-center text-sm text-stone-400 light:text-stone-600 break-keep">
       <p>{message}</p>
       {action}
     </div>

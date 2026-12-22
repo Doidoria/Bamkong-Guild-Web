@@ -2,10 +2,10 @@
 import type { InquiryCategory, InquiryStatus } from '../types';
 
 const CATEGORY_STYLES: Record<InquiryCategory, string> = {
-  건의: 'bg-amber-100 text-amber-800',
-  질문: 'bg-sky-100 text-sky-800',
-  불편사항: 'bg-orange-100 text-orange-800',
-  기타: 'bg-stone-100 text-stone-700',
+  건의: 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300',
+  질문: 'bg-sky-100 text-sky-800 dark:bg-sky-500/15 dark:text-sky-300',
+  불편사항: 'bg-orange-100 text-orange-800 dark:bg-orange-500/15 dark:text-orange-300',
+  기타: 'bg-stone-100 text-stone-700 dark:bg-white/10 dark:text-stone-300',
 };
 
 const STATUS_STYLES: Record<InquiryStatus, string> = {

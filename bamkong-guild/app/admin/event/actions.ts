@@ -3,15 +3,15 @@
 
 import { FieldValue } from 'firebase-admin/firestore';
 import { getAdminDb } from '@/app/lib/firebaseAdmin';
-import { getAdminSession } from '@/app/lib/auth';
+import type { AdminSession } from '@/app/lib/auth';
+import { addAdminLog } from '@/app/lib/adminLog';
+import { runAdminAction, ValidationError, type ActionResult } from '@/app/lib/adminAction';
 import { postDiscordWebhook, escapeDiscordMarkdown, type DiscordEmbed } from '@/app/lib/discordWebhook';
 import { getEventById, type GuildEvent } from '@/app/events/data/eventData';
 import {
   EMPTY_BOARD, MAX_PLACE, ROUND_COUNT, computeRoundStandings, computeStandings, slotKeys, subCount,
   type RoundRanks, type ScoreboardData,
 } from './scoring';
-
-export type ActionResult<T> = { ok: true; data: T } | { ok: false; message: string };
 
 export interface EventParticipant {
   id: string;
@@ -23,17 +23,8 @@ const MAX_DESCRIPTION = 3900; // 디스코드 embed description 제한 4096
 const COLOR = 16100911;
 const MEDALS = ['🥇', '🥈', '🥉'] as const;
 
-class ValidationError extends Error {}
-
-async function run<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
-  try {
-    if (!(await getAdminSession())) return { ok: false, message: '관리자 권한이 없습니다.' };
-    return { ok: true, data: await fn() };
-  } catch (error) {
-    if (error instanceof ValidationError) return { ok: false, message: error.message };
-    console.error('[event action]', error);
-    return { ok: false, message: '처리 중 오류가 발생했습니다.' };
-  }
+function run<T>(fn: (admin: AdminSession) => Promise<T>): Promise<ActionResult<T>> {
+  return runAdminAction(fn, 'event action');
 }
 
 function getEventOrThrow(eventId: string): GuildEvent {
@@ -73,6 +64,21 @@ async function listEligible(event: GuildEvent): Promise<EventParticipant[]> {
     .filter((d) => d.get('is_blacklisted') !== true && !excluded.includes(String(d.get('rank'))))
     .map((d) => ({ id: d.id, nickname: String(d.get('nickname') ?? '') }))
     .sort((a, b) => a.nickname.localeCompare(b.nickname, 'ko'));
+}
+
+/**
+ * 점수판에 이미 기록된 사람을 더함. 이벤트 뒤에 등급이 바뀌거나 길드를 나가도
+ * 지난 기록이 보이고, 다른 사람 순위를 고쳐 저장할 수 있어야 함
+ */
+function withRecorded(eligible: EventParticipant[], board: ScoreboardData): EventParticipant[] {
+  const known = new Set(eligible.map((p) => p.id));
+  const recorded = new Set(Object.values(board.rounds).flatMap((ranks) => Object.keys(ranks)));
+  const extra = [...recorded].filter((id) => !known.has(id)).map((id) => ({ id, nickname: board.names[id] ?? '(알 수 없음)' }));
+  return [...eligible, ...extra].sort((a, b) => a.nickname.localeCompare(b.nickname, 'ko'));
+}
+
+async function readBoard(eventId: string): Promise<ScoreboardData> {
+  return toBoard((await boardRef(eventId).get()).data() as Partial<ScoreboardData> | undefined);
 }
 
 function validRound(round: unknown): number {
@@ -180,8 +186,8 @@ export async function loadScoreboard(
 ): Promise<ActionResult<{ participants: EventParticipant[]; board: ScoreboardData }>> {
   return run(async () => {
     const event = getEventOrThrow(eventId);
-    const [participants, snap] = await Promise.all([listEligible(event), boardRef(event.id).get()]);
-    return { participants, board: toBoard(snap.data() as Partial<ScoreboardData> | undefined) };
+    const [eligible, board] = await Promise.all([listEligible(event), readBoard(event.id)]);
+    return { participants: withRecorded(eligible, board), board };
   });
 }
 
@@ -195,7 +201,7 @@ export async function saveRound(
   ranksBySub: RoundRanks[],
   send: boolean,
 ): Promise<ActionResult<ScoreboardData>> {
-  return run(async () => {
+  return run(async (admin) => {
     const event = getEventOrThrow(eventId);
     const r = validRound(round);
     const keys = slotKeys(r);
@@ -203,7 +209,8 @@ export async function saveRound(
       throw new ValidationError('잘못된 요청입니다.');
     }
 
-    const eligible = new Map((await listEligible(event)).map((p) => [p.id, p.nickname]));
+    const [members, saved] = await Promise.all([listEligible(event), readBoard(event.id)]);
+    const eligible = new Map(withRecorded(members, saved).map((p) => [p.id, p.nickname]));
     const clean = ranksBySub.map((ranks) => validRanks(ranks, eligible));
     const webhookUrl = send ? getWebhookUrl() : null;
     if (send && clean.every((ranks) => Object.keys(ranks).length === 0)) {
@@ -222,6 +229,8 @@ export async function saveRound(
 
       const next: ScoreboardData = { ...current, names, rounds };
       tx.set(ref, { ...next, updated_at: new Date().toISOString() });
+      const entered = new Set(clean.flatMap((ranks) => Object.keys(ranks))).size;
+      addAdminLog(tx, admin, { area: '이벤트', action: `${r}라운드 저장`, targetId: event.id, targetName: event.title, detail: `${entered}명 순위` });
       return next;
     });
 
@@ -230,17 +239,20 @@ export async function saveRound(
     const ok = await postDiscordWebhook(webhookUrl, [buildRoundEmbed(event, r, board)]);
     if (!ok) throw new ValidationError('저장은 됐지만 디스코드 전송에 실패했습니다. 다시 시도해 주세요.');
 
-    await ref.update({ sentRounds: FieldValue.arrayUnion(r) });
+    const batch = getAdminDb().batch();
+    batch.update(ref, { sentRounds: FieldValue.arrayUnion(r) });
+    addAdminLog(batch, admin, { area: '이벤트', action: `${r}라운드 결과 전송`, targetId: event.id, targetName: event.title });
+    await batch.commit();
     return { ...board, sentRounds: [...new Set([...board.sentRounds, r])] };
   });
 }
 
 export async function sendFinalResult(eventId: string): Promise<ActionResult<ScoreboardData>> {
-  return run(async () => {
+  return run(async (admin) => {
     const event = getEventOrThrow(eventId);
     const webhookUrl = getWebhookUrl();
     const ref = boardRef(event.id);
-    const board = toBoard((await ref.get()).data() as Partial<ScoreboardData> | undefined);
+    const board = await readBoard(event.id);
 
     const missing = Array.from({ length: ROUND_COUNT }, (_, i) => i + 1).filter((r) => !hasRoundEntries(board, r));
     if (missing.length) throw new ValidationError(`${missing.join(', ')}라운드 순위가 저장되지 않았습니다.`);
@@ -249,16 +261,22 @@ export async function sendFinalResult(eventId: string): Promise<ActionResult<Sco
     if (!ok) throw new ValidationError('디스코드 전송에 실패했습니다.');
 
     const finalSentAt = new Date().toISOString();
-    await ref.update({ finalSentAt });
+    const batch = getAdminDb().batch();
+    batch.update(ref, { finalSentAt });
+    addAdminLog(batch, admin, { area: '이벤트', action: '최종 결과 전송', targetId: event.id, targetName: event.title });
+    await batch.commit();
     return { ...board, finalSentAt };
   });
 }
 
 /** 이벤트 점수 전체 삭제 (모든 라운드 + 전송 기록) */
 export async function resetScoreboard(eventId: string): Promise<ActionResult<ScoreboardData>> {
-  return run(async () => {
+  return run(async (admin) => {
     const event = getEventOrThrow(eventId);
-    await boardRef(event.id).delete();
+    const batch = getAdminDb().batch();
+    batch.delete(boardRef(event.id));
+    addAdminLog(batch, admin, { area: '이벤트', action: '점수판 초기화', targetId: event.id, targetName: event.title });
+    await batch.commit();
     return { ...EMPTY_BOARD, names: {}, rounds: {}, sentRounds: [] };
   });
 }

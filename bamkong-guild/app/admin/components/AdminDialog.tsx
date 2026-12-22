@@ -61,20 +61,20 @@ export default function AdminDialog({ onClose, title, description, children, foo
       onMouseDown={(e) => {
         if (e.target === e.currentTarget && !locked) onClose();
       }}
-      className={`m-auto p-0 w-[calc(100%-1.5rem)] ${size} max-h-[calc(100dvh-1.5rem)] overflow-hidden rounded-2xl bg-[#1a1613] border border-white/10 text-stone-200 shadow-2xl backdrop:bg-black/70 open:animate-pop-in motion-reduce:open:animate-none`}
+      className={`m-auto p-0 w-[calc(100%-1.5rem)] ${size} max-h-[calc(100dvh-1.5rem)] overflow-hidden rounded-2xl bg-[#1a1613] border border-white/10 text-stone-200 light:bg-[#fffdf9] light:border-stone-900/10 light:text-stone-800 shadow-2xl backdrop:bg-black/70 open:animate-pop-in motion-reduce:open:animate-none`}
     >
       <div className="flex flex-col max-h-[calc(100dvh-1.75rem)]">
         <header className="shrink-0 flex items-start gap-3 px-5 sm:px-6 pt-5 pb-4">
           <div className="flex-1 min-w-0">
-            <h2 id={titleId} className="text-lg sm:text-xl text-stone-50 break-keep">{title}</h2>
-            {description && <div className="mt-1 text-[13px] leading-relaxed text-stone-400 break-keep whitespace-pre-line">{description}</div>}
+            <h2 id={titleId} className="text-lg sm:text-xl text-stone-50 light:text-stone-900 break-keep">{title}</h2>
+            {description && <div className="mt-1 text-[13px] leading-relaxed text-stone-400 light:text-stone-600 break-keep whitespace-pre-line">{description}</div>}
           </div>
           <button
             type="button"
             onClick={onClose}
             disabled={locked}
             aria-label="닫기"
-            className="-mt-1.5 -mr-2 grid place-items-center w-11 h-11 rounded-xl text-stone-400 hover:text-stone-100 hover:bg-white/10 transition-colors disabled:opacity-40"
+            className="-mt-1.5 -mr-2 grid place-items-center w-11 h-11 rounded-xl text-stone-400 hover:text-stone-100 hover:bg-white/10 light:text-stone-500 light:hover:text-stone-900 light:hover:bg-stone-900/10 transition-colors disabled:opacity-40"
           >
             <X className="w-5 h-5" aria-hidden />
           </button>

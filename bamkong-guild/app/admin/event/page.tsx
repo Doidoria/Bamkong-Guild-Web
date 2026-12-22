@@ -4,12 +4,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { toast } from 'sonner';
 import { Check, RotateCcw, Save, Send, Shuffle, Trophy } from 'lucide-react';
-import { mainEvent } from '@/app/events/data/eventData';
+import { events, mainEvent, type GuildEvent } from '@/app/events/data/eventData';
 import { safeAction } from '../safeAction';
 import { todayKST } from '../utils';
 import AdminShell from '../components/AdminShell';
 import { useConfirm } from '../components/AdminDialog';
-import { BUTTON, EmptyState, LoadingRows, PANEL, RefreshButton, SearchField } from '../components/ui';
+import { BUTTON, EmptyState, FIELD, LoadingRows, PANEL, RefreshButton, SearchField } from '../components/ui';
 import {
   loadScoreboard, resetScoreboard, saveRound, sendFinalResult, type EventParticipant,
 } from './actions';
@@ -69,8 +69,22 @@ function randomDrafts(participants: EventParticipant[]): Drafts {
   );
 }
 
+/** 이벤트를 고르면 key가 바뀌어 점수판이 처음부터 새로 만들어짐 (이전 이벤트의 입력이 섞이지 않음) */
 export default function EventScorePage() {
-  const event = mainEvent;
+  const [eventId, setEventId] = useState(mainEvent?.id);
+  const event = events.find((e) => e.id === eventId);
+
+  if (!event) {
+    return (
+      <AdminShell title="이벤트 점수판">
+        <div className={PANEL}><EmptyState message="등록된 이벤트가 없습니다. eventData.ts에 이벤트를 추가하면 점수판이 만들어집니다." /></div>
+      </AdminShell>
+    );
+  }
+  return <Scoreboard key={event.id} event={event} onSelectEvent={setEventId} />;
+}
+
+function Scoreboard({ event, onSelectEvent }: { event: GuildEvent; onSelectEvent: (id: string) => void }) {
   const [participants, setParticipants] = useState<EventParticipant[]>([]);
   const [board, setBoard] = useState<ScoreboardData>(EMPTY_BOARD);
   const [drafts, setDrafts] = useState<Drafts>({});
@@ -81,10 +95,9 @@ export default function EventScorePage() {
   const [busy, setBusy] = useState(false);
   const listRef = useRef<HTMLUListElement>(null);
   const { confirm, confirmDialog } = useConfirm();
-  const eventId = event?.id;
+  const eventId = event.id;
 
   const load = useCallback(async () => {
-    if (!eventId) return;
     const result = await safeAction(() => loadScoreboard(eventId));
     if (result.ok) {
       setParticipants(result.data.participants);
@@ -172,8 +185,16 @@ export default function EventScorePage() {
     await load();
   };
 
+  const handleSelectEvent = async (id: string) => {
+    if (id === event.id) return;
+    if (
+      dirtyRounds.length &&
+      !(await confirm({ title: '저장하지 않은 입력이 사라져요', message: `${dirtyRounds.join(', ')}라운드 입력을 버리고 다른 이벤트를 엽니다.`, confirmLabel: '버리고 이동', danger: true }))
+    ) return;
+    onSelectEvent(id);
+  };
+
   const handleReset = async () => {
-    if (!event) return;
     const ok = await confirm({
       title: '점수판을 초기화할까요?',
       message: '모든 라운드 점수와 전송 기록이 삭제되고 되돌릴 수 없습니다. 이미 디스코드에 보낸 메시지는 남습니다.',
@@ -206,7 +227,6 @@ export default function EventScorePage() {
   };
 
   const handleSave = async (send: boolean) => {
-    if (!event) return;
     if (send) {
       const resend = board.sentRounds.includes(round);
       const ok = await confirm({
@@ -228,7 +248,6 @@ export default function EventScorePage() {
   };
 
   const handleFinal = async () => {
-    if (!event) return;
     const ok = await confirm({
       title: board.finalSentAt ? '최종 결과를 다시 보낼까요?' : '최종 결과를 보낼까요?',
       message: `합산 순위와 보상·벌칙 대상을 디스코드 이벤트 채널에 올립니다.${board.finalSentAt ? '\n이미 보낸 메시지는 그대로 남습니다.' : ''}`,
@@ -246,17 +265,18 @@ export default function EventScorePage() {
     toast.success('최종 결과를 디스코드에 보냈습니다.');
   };
 
-  if (!event) {
-    return (
-      <AdminShell title="이벤트 점수판">
-        <div className={PANEL}><EmptyState message="등록된 이벤트가 없습니다. eventData.ts에 이벤트를 추가하면 점수판이 만들어집니다." /></div>
-      </AdminShell>
-    );
-  }
+  /** 최근 이벤트부터. 이벤트가 하나뿐이어도 어떤 이벤트를 보고 있는지 알 수 있게 항상 표시 */
+  const eventPicker = (
+    <select aria-label="이벤트 선택" value={event.id} disabled={busy} onChange={(e) => handleSelectEvent(e.target.value)} className={`${FIELD} w-auto! max-w-full`}>
+      {[...events].sort((a, b) => b.startDate.localeCompare(a.startDate)).map((e) => (
+        <option key={e.id} value={e.id}>{e.startDate} {e.title}</option>
+      ))}
+    </select>
+  );
 
   if (status !== 'ready') {
     return (
-      <AdminShell title={`${event.title} 점수판`}>
+      <AdminShell title={`${event.title} 점수판`} actions={eventPicker}>
         <div className={PANEL}>
           {status === 'loading' ? <LoadingRows rows={8} /> : (
             <EmptyState
@@ -289,6 +309,7 @@ export default function EventScorePage() {
       leaveWarning={dirtyRounds.length ? `${dirtyRounds.join(', ')}라운드에 저장하지 않은 순위가 있습니다.` : null}
       actions={
         <>
+          {eventPicker}
           {IS_DEV && (
             <button type="button" onClick={handleFillRandom} disabled={busy || refreshing} className={BUTTON.neutral}>
               <Shuffle className="w-4 h-4" aria-hidden /> 임의값

@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import type { ActionResult } from '@/app/lib/adminAction';
 import type { GuildMember, MemberPatch } from '../types';
 import { getPromotionInfo, RANK_META, RANKS, toKstDate, todayKST } from '../utils';
+import { TargetLogs } from '../logs/LogList';
 import AdminDialog, { useConfirm } from './AdminDialog';
 import { BUTTON, FIELD } from './ui';
 
@@ -190,6 +191,7 @@ export default function MemberDetailModal({ member, onClose, onSave, onDelete }:
           </div>
         </div>
       </form>
+      <TargetLogs targetId={member.id} />
       {confirmDialog}
     </AdminDialog>
   );

@@ -2,6 +2,12 @@
 @import "tailwindcss";
 @plugin "@tailwindcss/typography"; /* 마크다운 스타일링을 위한 플러그인 */
 
+/* 페이지 단위 테마 전환: 운영체제 설정이 아니라 data-theme 속성을 기준으로 함
+   dark:  = 기본이 밝은 컴포넌트(문의함 공용)의 어두운 버전
+   light: = 기본이 어두운 컴포넌트(관리자 공통)의 밝은 버전 */
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+@custom-variant light (&:where([data-theme=light], [data-theme=light] *));
+
 :root {
   --background: #faf8f5; /* 밤콩 테마 기본 배경색 */
   --foreground: #1c1917; /* text-stone-900 */

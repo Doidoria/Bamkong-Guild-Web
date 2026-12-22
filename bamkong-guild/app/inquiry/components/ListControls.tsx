@@ -22,8 +22,8 @@ export default function ListControls({ category, sort, disabled, onChange }: Lis
             onClick={() => category !== c && onChange({ category: c, page: 1 })}
             className={`shrink-0 px-3.5 py-1.5 rounded-full text-sm font-bold border transition-colors disabled:opacity-60 ${
               category === c
-                ? 'bg-amber-700 text-white border-amber-700'
-                : 'bg-white/90 text-stone-600 border-stone-200 hover:border-amber-300'
+                ? 'bg-amber-700 text-white border-amber-700 dark:bg-amber-500 dark:text-[#231503] dark:border-amber-500'
+                : 'bg-white/90 text-stone-600 border-stone-200 hover:border-amber-300 dark:bg-white/[0.05] dark:text-stone-300 dark:border-white/10 dark:hover:border-white/30'
             }`}
           >
             {c}
@@ -31,7 +31,7 @@ export default function ListControls({ category, sort, disabled, onChange }: Lis
         ))}
       </div>
 
-      <div className="flex self-end sm:self-auto gap-1 bg-white/90 rounded-full p-1 border border-stone-200">
+      <div className="flex self-end sm:self-auto gap-1 bg-white/90 rounded-full p-1 border border-stone-200 dark:bg-white/[0.05] dark:border-white/10">
         {SORT_OPTIONS.map((o) => (
           <button
             key={o.value}
@@ -40,7 +40,7 @@ export default function ListControls({ category, sort, disabled, onChange }: Lis
             disabled={disabled}
             onClick={() => sort !== o.value && onChange({ sort: o.value, page: 1 })}
             className={`px-3 py-1 rounded-full text-sm font-bold transition-colors disabled:opacity-60 ${
-              sort === o.value ? 'bg-stone-800 text-white' : 'text-stone-500 hover:text-stone-800'
+              sort === o.value ? 'bg-stone-800 text-white dark:bg-stone-200 dark:text-stone-900' : 'text-stone-500 hover:text-stone-800 dark:text-stone-400 dark:hover:text-stone-100'
             }`}
           >
             {o.label}
