@@ -382,6 +382,12 @@ export default function MiniGamesPage() {
   const isAllPlayed = remaining === 0;
   const activeInfo = TABS.find((t) => t.id === activeTab);
 
+  // 시작한 게임의 탭을 고정: 고정하지 않으면 완료 처리되는 순간 다음 게임으로 넘어가 결과가 보이지 않음
+  const playInCurrentTab = (gameId: DailyMinigameId) => {
+    setSelectedTab(gameId);
+    return handleMinigamePlay(gameId);
+  };
+
   if (isLoading) {
     return (
       <GameShell backHref="/game" backLabel="밤콩 온실로 돌아가기" backLabelShort="온실로">
@@ -542,9 +548,9 @@ export default function MiniGamesPage() {
                 transition={{ duration: 0.22 }}
                 className="w-full flex justify-center"
               >
-                {activeTab === 'roulette' && <RouletteGame onPlay={handleMinigamePlay} hasPlayedToday={playedGames.roulette} onBusyChange={setIsBusy} />}
-                {activeTab === 'dice' && <DiceGame onPlay={handleMinigamePlay} hasPlayedToday={playedGames.dice} onBusyChange={setIsBusy} />}
-                {activeTab === 'card' && <CardGame onPlay={handleMinigamePlay} hasPlayedToday={playedGames.card} onBusyChange={setIsBusy} />}
+                {activeTab === 'roulette' && <RouletteGame onPlay={playInCurrentTab} hasPlayedToday={playedGames.roulette} onBusyChange={setIsBusy} />}
+                {activeTab === 'dice' && <DiceGame onPlay={playInCurrentTab} hasPlayedToday={playedGames.dice} onBusyChange={setIsBusy} />}
+                {activeTab === 'card' && <CardGame onPlay={playInCurrentTab} hasPlayedToday={playedGames.card} onBusyChange={setIsBusy} />}
               </motion.div>
             </AnimatePresence>
           </div>
