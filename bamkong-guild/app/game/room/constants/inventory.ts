@@ -83,6 +83,60 @@ export const INVENTORY_ITEMS: InventoryItem[] = [
     src: '/images/room/album.png',
   },
 
+  // ───── 랜덤 박스 추가 가구 (Lv.300 확장) ─────
+  {
+    id: 'bookshelf_01', name: '통나무 책장', layer: 'floor',
+    size: [1, 2], defaultCell: [0, 1], width: 145,
+    src: '/images/room/bookshelf.png',
+  },
+  {
+    id: 'sofa_01', name: '낙엽 소파', layer: 'floor',
+    size: [1, 2], defaultCell: [4, 3], width: 190,
+    src: '/images/room/sofa.png',
+  },
+  {
+    id: 'piano_01', name: '숲속 피아노', layer: 'floor',
+    size: [2, 2], defaultCell: [1, 7], width: 195,
+    src: '/images/room/piano.png',
+  },
+  {
+    id: 'lamp_01', name: '버섯 스탠드', layer: 'floor',
+    size: [1, 1], defaultCell: [0, 0], width: 85,
+    src: '/images/room/lamp.png',
+    isLightSource: true,
+  },
+  {
+    id: 'gramophone_01', name: '축음기', layer: 'floor',
+    size: [1, 1], defaultCell: [5, 0], width: 100,
+    src: '/images/room/gramophone.png',
+  },
+  {
+    id: 'telescope_01', name: '별 관측 망원경', layer: 'floor',
+    size: [1, 1], defaultCell: [8, 2], width: 110,
+    src: '/images/room/telescope.png',
+  },
+  {
+    id: 'stove_01', name: '낙엽 난로', layer: 'floor',
+    size: [1, 1], defaultCell: [3, 0], width: 125,
+    src: '/images/room/stove.png',
+    isLightSource: true,
+  },
+  {
+    id: 'basket_01', name: '도토리 바구니', layer: 'floor',
+    size: [1, 1], defaultCell: [7, 6], width: 90,
+    src: '/images/room/basket.png',
+  },
+  {
+    id: 'clock_01', name: '뻐꾸기시계', layer: 'wall',
+    size: [1, 0], defaultCell: [0, 2], width: 66,
+    src: '/images/room/clock.png',
+  },
+  {
+    id: 'rug_02', name: '도토리 러그', layer: 'rug',
+    size: [2, 3], defaultCell: [5, 4], width: 260,
+    src: '/images/room/rug-acorn.png',
+  },
+
   // ───── 초월 보상 한정판 (Lv.230 벚꽃 / Lv.280 밤하늘) — 기존 이미지에 색만 바꿈 ─────
   {
     id: 'bed_sakura', name: '벚꽃 침대', layer: 'floor',

@@ -129,9 +129,9 @@ export default function GamePage() {
       }
 
       const perk = perkAt(level);
-      if (perk) {
-        setPerkToShow(perk);
-      } else if (level >= BOX_LEVEL_START && level <= BOX_LEVEL_END && level % 10 === 0) {
+      if (perk) setPerkToShow(perk);
+      // 210부터는 초월 보상과 랜덤 박스를 함께 받음
+      if (level >= BOX_LEVEL_START && level <= BOX_LEVEL_END && level % 10 === 0) {
         toast.success(`Lv.${level} 달성! 랜덤 박스를 획득했어요 🎁`, { description: '내 밤콩이 방에서 열어볼 수 있어요.' });
       } else if (level === TRANSCEND_LEVEL) {
         toast.success('Lv.200 달성! 이제부터 초월 구간이에요 🌰', { description: '10레벨마다 특별한 초월 보상이 기다려요.' });

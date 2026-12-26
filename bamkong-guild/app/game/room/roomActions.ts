@@ -106,7 +106,7 @@ export async function loadRoom(): Promise<ActionResult<RoomData>> {
   }, 'room/load');
 }
 
-/** 레벨 보상(110, 120, ... 200): 받을 수 있는 가장 낮은 레벨 1개, 미보유 가구 중 랜덤 (초월 구간은 별도 보상) */
+/** 레벨 보상(110, 120, ... 300): 받을 수 있는 가장 낮은 레벨 1개, 미보유 가구 중 랜덤 (초월 보상과 별도로 지급) */
 export async function claimLevelReward(): Promise<ActionResult<LevelRewardResult>> {
   return runMemberAction(async (member) => {
     const { db, room, growth } = refs(member.discordId);

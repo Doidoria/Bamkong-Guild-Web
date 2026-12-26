@@ -3,7 +3,7 @@
 import { motion } from 'framer-motion';
 import { Gift, Check, Lock, Crown } from 'lucide-react';
 import GameModal from './GameModal';
-import { EVOLUTION_LEVEL, LEVEL_PERKS, MAX_LEVEL, TRANSCEND_LEVEL } from '../growthConfig';
+import { BOX_LEVEL_END, BOX_LEVEL_START, EVOLUTION_LEVEL, LEVEL_PERKS, MAX_LEVEL, TRANSCEND_LEVEL } from '../growthConfig';
 
 interface RewardModalProps {
   isOpen: boolean;
@@ -133,6 +133,10 @@ export default function RewardModal({ isOpen, onClose, level }: RewardModalProps
             );
           })}
         </ol>
+
+        <p className="rounded-2xl bg-white border border-[#efe2c9] px-4 py-3 text-xs sm:text-sm font-bold text-[#8a6a45] text-center break-keep">
+          🎁 Lv.{BOX_LEVEL_START}~{BOX_LEVEL_END} 구간은 10레벨마다 <b className="text-amber-700">랜덤 가구 1개</b>를 드려요 (내 방에서 열기)
+        </p>
 
         {/* 초월 보상 (Lv.210 ~ 300) */}
         <section aria-label="초월 보상" className="rounded-2xl border border-violet-200 bg-gradient-to-b from-violet-50/80 to-fuchsia-50/40 p-3 sm:p-4">

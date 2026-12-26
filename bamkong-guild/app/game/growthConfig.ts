@@ -7,9 +7,9 @@ export const MAX_LEVEL = 300;
 export const EVOLUTION_LEVEL = 100;
 /** 이 레벨부터 초월 구간 (10레벨마다 특별 보상) */
 export const TRANSCEND_LEVEL = 200;
-/** 랜덤 박스(가구) 보상은 110 ~ 200 */
+/** 랜덤 박스(가구) 보상은 110 ~ 300, 10레벨마다 1개 (초월 보상과 별도). 첫 방문 1개 + 20개 = 랜덤 가구 21종 */
 export const BOX_LEVEL_START = 110;
-export const BOX_LEVEL_END = 200;
+export const BOX_LEVEL_END = MAX_LEVEL;
 export const AP_RECHARGE_MS = 10 * 60 * 1000;
 export const LEVEL_BOX_ITEM = 'random_box_01';
 
