@@ -6,6 +6,7 @@ import { domToPng } from 'modern-screenshot';
 import { Camera, Download, Send, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { shareRoomToDiscord } from '../actions';
+import { SHARE_COOLDOWN_MINUTES } from '../constants/share';
 import GameModal from '../../components/GameModal';
 
 const MAX_UPLOAD_BYTES = 3.5 * 1024 * 1024;
@@ -159,6 +160,7 @@ export default function ShareRoomModal({ roomRef, onClose, userName }: ShareRoom
                 {isSending ? '전송 중...' : '디스코드 자랑하기'}
               </button>
             </div>
+            <p className="-mt-2 text-center text-xs font-bold text-[#a8865c] break-keep">디스코드 자랑은 {SHARE_COOLDOWN_MINUTES}분에 한 번 할 수 있어요</p>
             <button onClick={() => setPreviewUrl(null)} disabled={isSending} className="self-center text-xs font-bold text-[#a8865c] hover:text-[#5c3a16] underline underline-offset-4 disabled:opacity-50">
               다시 찍기
             </button>
