@@ -193,8 +193,8 @@ export const SCORE_HISTORY_FIELD: Record<ScoreGameId, string> = {
 // ───── 진화 ─────
 export const EVOLUTION_IDS = [1, 2, 3, 4, 5, 6, 7, 8] as const;
 
-/** 옷장 외형 최대 번호 (관리자 '전체 해금' 기준, 기존 1~10번 유지) */
-export const MAX_SKIN_ID = 10;
+/** 외형 최대 번호 (상점·옷장·관리자 '전체 해금' 공용). 1~8은 진화형, 9부터는 상점 전용 */
+export const MAX_SKIN_ID = 15;
 
 // ───── 상점 (화면과 서버가 같은 목록 사용) ─────
 export interface ApShopItem {
@@ -223,7 +223,7 @@ export const AP_ITEMS: readonly ApShopItem[] = [
   { id: 'ap_15', name: '기적의 엘릭서', ap: 15, cost: 1450, color: 'from-rose-500 to-pink-600', shadow: 'shadow-rose-900/50' },
 ];
 
-export const SKIN_ITEMS: readonly SkinShopItem[] = EVOLUTION_IDS.map((n) => ({
+export const SKIN_ITEMS: readonly SkinShopItem[] = Array.from({ length: MAX_SKIN_ID }, (_, i) => i + 1).map((n) => ({
   id: `final-${n}`,
   skinNumber: n,
   name: `스페셜 외형 ${n}`,
