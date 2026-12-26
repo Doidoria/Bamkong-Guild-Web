@@ -2,7 +2,7 @@
 'use client';
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { Zap, Shirt, Coins, Check, BatteryCharging, ShoppingBag, Loader2 } from 'lucide-react';
+import { Zap, Shirt, Coins, Check, BatteryCharging, ShoppingBag, Loader2, ZoomIn } from 'lucide-react';
 import { toast } from 'sonner';
 import { AP_ITEMS, SKIN_ITEMS, type ApShopItem, type SkinShopItem } from '@/app/game/growthConfig';
 import { useBamkongGrowth } from '@/app/game/hooks/useBamkongGrowth';
@@ -31,10 +31,8 @@ export default function PointShopPage() {
     setPending({ kind: 'ap', item });
   };
 
-  const requestBuySkin = (skin: SkinShopItem) => {
-    if (gamePoints < skin.cost) return toast.error('게임 포인트가 부족합니다!');
-    setPending({ kind: 'skin', item: skin });
-  };
+  // 보유·포인트 부족과 상관없이 크게 볼 수 있게 열고, 구매 가능 여부는 창 안에서 표시
+  const openSkinPreview = (skin: SkinShopItem) => setPending({ kind: 'skin', item: skin });
 
   const confirmPurchase = async () => {
     if (!pending || isBuying) return;
@@ -69,6 +67,8 @@ export default function PointShopPage() {
   // 확인창 안의 AP 결과 (서버도 MAX_AP로 자름)
   const apAfter = pending?.kind === 'ap' ? Math.min(MAX_AP, ap + pending.item.ap) : null;
   const apWasted = pending?.kind === 'ap' ? ap + pending.item.ap - MAX_AP : 0;
+  const isPendingOwned = pending?.kind === 'skin' && inventory.includes(pending.item.id);
+  const shortage = pending ? Math.max(0, pending.item.cost - gamePoints) : 0;
 
   return (
     <GameShell
@@ -162,16 +162,17 @@ export default function PointShopPage() {
                   <motion.button
                     key={skin.id}
                     {...enter(3 + i)}
-                    whileHover={isOwned ? undefined : { y: -3 }}
-                    whileTap={isOwned ? undefined : { scale: 0.97 }}
-                    onClick={() => !isOwned && requestBuySkin(skin)}
-                    disabled={isOwned}
+                    whileHover={{ y: -3 }}
+                    whileTap={{ scale: 0.97 }}
+                    onClick={() => openSkinPreview(skin)}
+                    aria-label={`${skin.name} 크게 보기 (${isOwned ? '보유 중' : `${skin.cost.toLocaleString()}P`})`}
                     className={`relative flex flex-col items-center gap-2 p-3 sm:p-4 rounded-2xl border-2 text-center transition-colors ${
                       isOwned
-                        ? 'bg-gradient-to-b from-emerald-50 to-white border-emerald-200 cursor-default'
+                        ? 'bg-gradient-to-b from-emerald-50 to-white border-emerald-200 hover:border-emerald-300'
                         : lackPoints ? 'bg-[#f6ecd8] border-[#eadcc1]' : 'bg-white border-[#efe2c9] hover:border-violet-300'
                     }`}
                   >
+                    <ZoomIn className="absolute top-2 right-2 w-4 h-4 text-[#b39770]" aria-hidden />
                     <span className="grid place-items-center w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-[radial-gradient(circle_at_50%_40%,#fff7df,#f3e1bd)] border border-[#efe2c9]">
                       <img src={skin.src} alt="" className="w-14 h-14 sm:w-16 sm:h-16 object-contain drop-shadow-[0_6px_6px_rgba(92,58,22,0.25)]" />
                     </span>
@@ -197,24 +198,26 @@ export default function PointShopPage() {
         </div>
       </main>
 
-      {/* 구매 확인 (브라우저 confirm 대신) */}
+      {/* 외형 미리보기 · 구매 확인 (브라우저 confirm 대신) */}
       <GameModal
         isOpen={pending !== null}
         onClose={() => setPending(null)}
-        title="구매할까요?"
-        Icon={ShoppingBag}
+        title={pending?.kind === 'skin' ? '외형 미리보기' : '구매할까요?'}
+        Icon={pending?.kind === 'skin' ? Shirt : ShoppingBag}
         size="max-w-sm"
         closeDisabled={isBuying}
       >
         {pending && (
           <div className="p-5 sm:p-6 flex flex-col items-center gap-4 text-center">
-            <span className={`grid place-items-center w-20 h-20 rounded-3xl ${pending.kind === 'ap' ? `bg-gradient-to-br ${pending.item.color}` : 'bg-[radial-gradient(circle_at_50%_40%,#fff7df,#f3e1bd)] border border-[#efe2c9]'}`}>
-              {pending.kind === 'ap' ? (
+            {pending.kind === 'ap' ? (
+              <span className={`grid place-items-center w-20 h-20 rounded-3xl bg-gradient-to-br ${pending.item.color}`}>
                 <BatteryCharging className="w-10 h-10 text-white" aria-hidden />
-              ) : (
-                <img src={pending.item.src} alt="" className="w-16 h-16 object-contain" />
-              )}
-            </span>
+              </span>
+            ) : (
+              <span className="grid place-items-center w-full max-w-[20rem] aspect-square shrink-0 rounded-3xl bg-[radial-gradient(circle_at_50%_40%,#fff7df,#f3e1bd)] border border-[#efe2c9]">
+                <img src={pending.item.src} alt={pending.item.name} className="w-[92%] h-[92%] object-contain drop-shadow-[0_10px_10px_rgba(92,58,22,0.25)]" />
+              </span>
+            )}
             <div>
               <p className="text-lg font-black">{pending.item.name}</p>
               {pending.kind === 'ap' ? (
@@ -223,30 +226,38 @@ export default function PointShopPage() {
                   {apWasted > 0 && <span className="block text-xs text-rose-600 mt-1">최대치를 넘는 {apWasted}칸은 사라져요</span>}
                 </p>
               ) : (
-                <p className="mt-1 text-sm font-bold text-[#8a6a45]">구매하면 내 방 옷장에서 바로 입을 수 있어요</p>
+                <p className="mt-1 text-sm font-bold text-[#8a6a45]">
+                  {isPendingOwned ? '보유 중인 외형이에요. 내 방 옷장에서 입을 수 있어요' : '구매하면 내 방 옷장에서 바로 입을 수 있어요'}
+                </p>
               )}
             </div>
-            <div className="w-full rounded-2xl bg-[#fbf1de] border border-[#efdfc2] px-4 py-2.5 text-sm font-bold flex justify-between tabular-nums">
-              <span className="text-[#8a6a45]">남는 포인트</span>
-              <span>
-                {gamePoints.toLocaleString()} → <b className="text-amber-700">{(gamePoints - pending.item.cost).toLocaleString()} P</b>
-              </span>
-            </div>
+            {!isPendingOwned && (
+              <div className="w-full rounded-2xl bg-[#fbf1de] border border-[#efdfc2] px-4 py-2.5 text-sm font-bold flex justify-between tabular-nums">
+                <span className="text-[#8a6a45]">{shortage > 0 ? '부족한 포인트' : '남는 포인트'}</span>
+                {shortage > 0 ? (
+                  <b className="text-rose-600">{shortage.toLocaleString()} P</b>
+                ) : (
+                  <span>
+                    {gamePoints.toLocaleString()} → <b className="text-amber-700">{(gamePoints - pending.item.cost).toLocaleString()} P</b>
+                  </span>
+                )}
+              </div>
+            )}
             <div className="w-full grid grid-cols-2 gap-2.5">
               <button
                 onClick={() => setPending(null)}
                 disabled={isBuying}
                 className="py-3 rounded-2xl font-black bg-white text-[#5c3a16] border border-[#e8d5b5] border-b-4 border-b-[#d9c19a] hover:bg-[#fff6e6] active:translate-y-[2px] active:border-b-2 transition-all disabled:opacity-50"
               >
-                취소
+                {isPendingOwned ? '닫기' : '취소'}
               </button>
               <button
                 onClick={confirmPurchase}
-                disabled={isBuying}
+                disabled={isBuying || isPendingOwned || shortage > 0}
                 className="inline-flex items-center justify-center gap-1.5 py-3 rounded-2xl font-black text-white bg-gradient-to-b from-amber-400 to-orange-500 border-b-4 border-orange-700/80 hover:brightness-105 active:translate-y-[2px] active:border-b-2 transition-all disabled:opacity-60"
               >
                 {isBuying && <Loader2 className="w-4 h-4 animate-spin" aria-hidden />}
-                {pending.item.cost.toLocaleString()}P 구매
+                {isPendingOwned ? '보유 중' : `${pending.item.cost.toLocaleString()}P 구매`}
               </button>
             </div>
           </div>
