@@ -47,7 +47,7 @@ export default async function BamkongGuildPage() {
 
   return (
     <div className="min-h-screen overflow-x-hidden bg-[#0f0d0b] text-stone-100 selection:bg-amber-500 selection:text-white">
-      <Header />
+      <Header isAuthenticated={isAuthenticated} />
 
       <main>
         <HeroSection isAuthenticated={isAuthenticated} isMember={isMember} background={<HeroBackground />} />
