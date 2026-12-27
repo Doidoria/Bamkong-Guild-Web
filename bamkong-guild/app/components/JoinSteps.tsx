@@ -74,7 +74,7 @@ export default function JoinSteps() {
 
   return (
     <section id="how-to-join" className="scroll-mt-24 max-w-6xl mx-auto px-6 pt-16 md:pt-20 pb-10">
-      <div className="grid lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] gap-10 lg:gap-16">
+      <div className="grid lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] gap-8 lg:gap-12">
         {/* 왼쪽: 고정 영역 */}
         <div className="lg:sticky lg:top-28 lg:self-start">
           <SectionHeading eyebrow="HOW TO JOIN" title={<>가입은<br />이렇게 진행돼요</>} description="4단계면 밤콩 길드원이 될 수 있어요." />
@@ -131,8 +131,8 @@ export default function JoinSteps() {
           </a>
         </div>
 
-        {/* 오른쪽: 스크롤되는 단계 카드 */}
-        <ol className="grid gap-4 lg:gap-0">
+        {/* 오른쪽: 단계 카드 (왼쪽 영역과 높이가 비슷하도록 촘촘하게) */}
+        <ol className="grid gap-3">
           {STEPS.map((step, i) => {
             const Icon = step.icon;
             const isActive = i === active;
@@ -143,28 +143,23 @@ export default function JoinSteps() {
                   stepRefs.current[i] = el;
                 }}
                 data-index={i}
-                className="lg:min-h-[60vh] lg:flex lg:items-center"
               >
                 <article
-                  className={`relative w-full overflow-hidden rounded-3xl border p-7 md:p-10 bg-gradient-to-br from-[#1c1813] to-[#15120f] transition duration-500 ease-out motion-reduce:transition-none ${
-                    isActive ? 'border-amber-400/40' : 'border-white/[0.07] lg:opacity-35 lg:scale-[0.97]'
+                  className={`flex gap-4 md:gap-5 rounded-3xl border p-5 md:p-6 bg-gradient-to-br from-[#1c1813] to-[#15120f] transition duration-500 ease-out motion-reduce:transition-none ${
+                    isActive ? 'border-amber-400/40' : 'border-white/[0.07] lg:opacity-60'
                   }`}
                 >
-                  {/* 큰 단계 번호 장식 */}
-                  <span aria-hidden className="absolute right-6 -top-4 text-[120px] md:text-[150px] leading-none text-amber-400/[0.07] select-none">
-                    {String(i + 1).padStart(2, '0')}
+                  <span className="inline-flex w-11 h-11 md:w-12 md:h-12 shrink-0 items-center justify-center rounded-2xl bg-amber-400/15 text-amber-400">
+                    <Icon className="w-[22px] h-[22px] md:w-6 md:h-6" aria-hidden />
                   </span>
 
-                  <div className="relative">
-                    <span className="inline-flex w-14 h-14 items-center justify-center rounded-2xl bg-amber-400/15 text-amber-400">
-                      <Icon className="w-7 h-7" aria-hidden />
-                    </span>
-                    <p className="mt-6 text-sm tracking-[0.14em] text-amber-400">STEP {i + 1}</p>
-                    <h3 className="mt-1.5 text-[28px] md:text-[34px] leading-tight text-white break-keep">{step.title}</h3>
-                    <p className="mt-3 max-w-lg text-base md:text-[17px] leading-relaxed text-stone-300 break-keep">{step.description}</p>
-                    <ul className="mt-6 flex flex-wrap gap-2">
+                  <div className="min-w-0">
+                    <p className="text-[13px] tracking-[0.14em] text-amber-400">STEP {i + 1}</p>
+                    <h3 className="mt-0.5 text-[22px] md:text-2xl leading-tight text-white break-keep">{step.title}</h3>
+                    <p className="mt-2 text-[15px] md:text-base leading-relaxed text-stone-300 break-keep">{step.description}</p>
+                    <ul className="mt-3 flex flex-wrap gap-1.5">
                       {step.chips.map((chip) => (
-                        <li key={chip} className="px-3.5 py-1.5 rounded-full bg-white/[0.06] border border-white/10 text-sm text-stone-200">
+                        <li key={chip} className="px-3 py-1 rounded-full bg-white/[0.06] border border-white/10 text-sm text-stone-200">
                           {chip}
                         </li>
                       ))}
