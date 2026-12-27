@@ -18,7 +18,7 @@ export default function AlbumPreview() {
       <div className="grid lg:grid-cols-2 gap-12 items-center">
         <div>
           <SectionHeading
-            eyebrow="05 · ALBUM"
+            eyebrow="06 · ALBUM"
             title={<>밤콩들의<br />따뜻한 기록</>}
             description="함께 달리고 웃었던 시간들, 뉴비, 복귀 런너님들도 앞으로 예쁜 추억을 채워나가요!"
           />

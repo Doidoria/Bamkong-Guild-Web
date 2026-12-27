@@ -8,6 +8,7 @@ import Header from './components/Header';
 import HeroSection from './components/HeroSection';
 import GuildGuide from './components/GuildGuide';
 import GuildSkills from './components/GuildSkills';
+import GameIntro from './components/GameIntro';
 import AlbumPreview from './components/AlbumPreview';
 import WeekendBanner from './components/WeekendBanner';
 import CallToAction from './components/CallToAction';
@@ -54,6 +55,7 @@ export default async function BamkongGuildPage() {
         <Marquee items={TAGS} ariaLabel="길드 특징" />
         <GuildGuide />
         <GuildSkills />
+        <GameIntro isAuthenticated={isAuthenticated} />
         <AlbumPreview />
         <Reveal>
           <WeekendBanner {...WEEKEND_BANNER} />
