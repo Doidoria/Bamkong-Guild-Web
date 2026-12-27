@@ -46,7 +46,8 @@ export default async function BamkongGuildPage() {
   const isMember = readIsMember(session?.user);
 
   return (
-    <div className="min-h-screen overflow-x-hidden bg-[#0f0d0b] text-stone-100 selection:bg-amber-500 selection:text-white">
+    // hidden은 스크롤 컨테이너를 만들어 안쪽 sticky(가입 단계)를 막으므로 clip 사용
+    <div className="min-h-screen overflow-x-clip bg-[#0f0d0b] text-stone-100 selection:bg-amber-500 selection:text-white">
       <Header isAuthenticated={isAuthenticated} />
 
       <main>
