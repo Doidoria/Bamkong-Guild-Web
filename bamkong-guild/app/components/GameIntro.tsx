@@ -3,7 +3,6 @@ import Image from 'next/image';
 import { Home, Sprout, type LucideIcon } from 'lucide-react';
 import { EVOLUTION_LEVEL, MAX_LEVEL, MAX_SKIN_ID, SCORE_GAME_IDS } from '@/app/game/growthConfig';
 import { INVENTORY_ITEMS } from '@/app/game/room/constants/inventory';
-import GameEnterButton from './GameEnterButton';
 import Reveal from './Reveal';
 import SectionHeading from './SectionHeading';
 import TiltCard from './effects/TiltCard';
@@ -38,21 +37,15 @@ const GAME_CARDS: GameCard[] = [
 ];
 
 /** 05 · GAME — 길드원 전용 밤콩 게임 소개 (서버 컴포넌트) */
-export default function GameIntro({ isAuthenticated }: { isAuthenticated: boolean }) {
+// app/components/GameIntro.tsx
+export default function GameIntro() {
   return (
     <section id="game" className="scroll-mt-24 max-w-6xl mx-auto px-6 pt-10 pb-16 md:pb-20">
-      <div className="mb-8 md:mb-10 flex flex-col md:flex-row md:items-end justify-between gap-6">
-        <SectionHeading
-          eyebrow="05 · GAME"
-          title={<>길드원만 즐기는<br />밤콩 게임</>}
-          description="직접 만든 길드 전용 웹 게임이에요. 길드원이라면 디스코드 로그인만으로 바로 시작돼요."
-          className="mb-0"
-        />
-        <div className="shrink-0">
-          <GameEnterButton isAuthenticated={isAuthenticated} />
-        </div>
-      </div>
-
+      <SectionHeading
+        eyebrow="05 · GAME"
+        title={<>길드원만 즐기는<br />밤콩 게임</>}
+        description="직접 만든 길드 전용 웹 게임이에요. 길드원이라면 디스코드 로그인만으로 바로 시작돼요."
+      />
       <ul className="grid lg:grid-cols-2 gap-5">
         {GAME_CARDS.map(({ icon: Icon, label, title, description, chips, image }, i) => (
           <li key={label}>

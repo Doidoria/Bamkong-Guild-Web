@@ -56,7 +56,7 @@ export default async function BamkongGuildPage() {
         <Marquee items={TAGS} ariaLabel="길드 특징" />
         <GuildGuide />
         <GuildSkills />
-        <GameIntro isAuthenticated={isAuthenticated} />
+        <GameIntro />
         <AlbumPreview />
         <Reveal>
           <WeekendBanner {...WEEKEND_BANNER} />
